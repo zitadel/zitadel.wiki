@@ -1,5 +1,3 @@
-# Software Architecture
-
 This document contains the design descriptions of Zitadel's software architecture. It is valid for relational tables (starting with version 5).
 
 The architecture is split into 3 main topics namely [presentation](#presentation-layer), [service](#service-layer) and [storage](#storage-layer) layer. Detailed information about the topics can be found in separate headings.
@@ -14,7 +12,7 @@ graph TD
     end
 
     subgraph "Service Layer"
-        API["API (gRPC, Go)"]
+        API["API (connectRPC, Go)"]
         DomainLogic["Domain Logic"]
     end
 
@@ -25,11 +23,11 @@ graph TD
     end
     
     subgraph "Database"
-        DB["Relational DB (e.g. CockroachDB, PostgreSQL)"]
+        DB["Relational DB (PostgreSQL)"]
     end
 
-    Console -- "HTTPS/gRPC-Web" --> API
-    Login -- "HTTPS/gRPC-Web" --> API
+    Console -- "connectRPC" --> API
+    Login -- "connectRPC" --> API
     API -- "uses" --> DomainLogic
     DomainLogic -- "uses" --> Repositories
     DomainLogic -- "triggers" --> Queue
