@@ -1,0 +1,154 @@
+# Software Architecture
+
+This document contains the design descriptions of Zitadel's software architecture. It is valid for relational tables (starting with version 5).
+
+The architecture is split into 3 main topics namely [presentation](#presentation-layer), [service](#service-layer) and [storage](#storage-layer) layer. Detailed information about the topics can be found in separate headings.
+
+These layers follow can different design principles and architectures based on the requirements of each layer.
+
+```mermaid
+graph TD
+    subgraph "Presentation Layer"
+        Console["Console (Angular)"]
+        Login["Login (TypeScript)"]
+    end
+
+    subgraph "Service Layer"
+        API["API (gRPC, Go)"]
+        DomainLogic["Domain Logic"]
+    end
+
+    subgraph "Storage Layer"
+        Repositories["Repositories"]
+        Eventstore
+        Queue
+    end
+    
+    subgraph "Database"
+        DB["Relational DB (e.g. CockroachDB, PostgreSQL)"]
+    end
+
+    Console -- "HTTPS/gRPC-Web" --> API
+    Login -- "HTTPS/gRPC-Web" --> API
+    API -- "uses" --> DomainLogic
+    DomainLogic -- "uses" --> Repositories
+    DomainLogic -- "triggers" --> Queue
+    DomainLogic -- "writes" --> Eventstore
+    Repositories -- "SQL" --> DB
+    Eventstore -- "SQL" --> DB
+    Queue -- "SQL" --> DB
+```
+
+## Presentation layer
+
+UI to interact with Zitadel. It interacts with the API provided by the [service layer](#service-layer)
+
+### Deliverables
+
+* console (angular)
+* typescript login (login v2)
+
+## Service layer
+
+Implements the API to interact with Zitadel. It provides the domain logic of Zitadel.
+
+### Deliverables
+
+* API definitions (proto)
+* server implementation of the proto API definitions (golang)
+* logic which interacts with the [storage layer](#storage-layer) (domain logic)
+
+### Storage interaction
+
+The interaction with the storage follows the [repository pattern](#repository-pattern). It's abstracted by a repository per object (including sub resources).
+
+## Storage layer
+
+Abstraction of the database to fulfill API requests.
+
+### Deliverables
+
+* implementation of interfaces defined by the [service layer](#service-layer) which interact with different types of storage.
+* database migrations
+* eventstore abstraction and implementation
+* queue abstraction and implementation
+
+### Relational Tables
+
+Zitadel v5 and newer store and retrieve data in relational tables. The storage implements the repositories defined by the service layer.
+
+### Events
+
+Zitadel v5 and newer store events for auditing instead of source of truth. Events are stored in the same transaction as manipulations on database rows are made. The [service layer](#service-layer) defines the events and the storage layer is responsible for storing the data.
+
+The events are appended to a database table which ensures ordering of the events like in versions previous v5 but does not provide the sequence field to strictly order events on an aggregate id. The ordering is guaranteed on a global level.
+
+An event consists of:
+* an event type (e.g. `user.added`)
+* the payload of the event as JSON
+* information about the actor who triggered the event
+
+### Queue
+
+The queue is used to execute tasks in an [event driven](#event-driven) fashion. It allows creating tasks and subscribing to task topics. For example, sending a notification to a user during login is handled by the queue.
+
+## Patterns
+
+### Repository pattern
+
+Abstraction to interact with a storage like a database.
+
+A basic repository provides the following methods:
+
+#### Get
+
+Returns exactly one object. If no or multiple objects were found based on the given criteria an error is returned.
+
+#### List
+
+Returns 0 or more objects. If no object was found an empty response is returned.
+
+#### Create
+
+Inserts the data into the storage. The storage is responsible for data integrity and uniqueness, if these checks fail an error is thrown.
+
+#### Update
+
+Partially updates data on given criteria and returns the amount of datasets changed. The storage is responsible for data integrity and uniqueness, if these checks fail an error is thrown.
+
+#### Delete
+
+Permanently deletes data on given criteria. The storage is responsible for data integrity and uniqueness, if these checks fail an error is thrown.
+
+#### Special cases
+
+There are cases where the methods mentioned above do not make sense. Examples are
+
+##### Set
+
+[Creates](#create) or [updates](#update) data on given criteria.
+
+##### GetInherited
+
+If the object allows [inheritance](#inheritance) the repository should provide a method to get the object merged with higher levels.
+
+#### Example repository
+
+The [OrganizationRepository](https://github.com/zitadel/zitadel/blob/clean-transactional-propsal/backend/v3/domain/org.go#L86) is a good example to get started. It provides the basic methods including sub resources.
+
+### Event driven
+
+The event-driven pattern is used for asynchronous communication between different parts of the system. When a significant action occurs (e.g., a user should get notified), an event is published. Other parts of the system can subscribe to these events and react accordingly (e.g., by sending a notfication). This decouples components and improves scalability and resilience.
+
+## Inheritance 
+
+Data like settings can be inherited through multiple levels in Zitadel. 
+
+0. System: defined in configuration
+1. Instance: can partially overwrite system settings
+2. Organization: can partially overwrite system or instance settings
+3. ...
+
+To achieve inheritance on such objects we create a row in the database with an empty instance id and no organization id for system, am existing instance id and no organization id for instance and existing instance and organization ids for organization.
+
+If an inherited instance object gets manipulated it is also reflected on org objects except if the organization has a custom overwrite for this field.
