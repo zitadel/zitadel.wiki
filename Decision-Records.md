@@ -1,6 +1,6 @@
 This page contains all the decision records written for Zitadel. The order of the records is descending (oldest record at the bottom).
 
-# Relational Tables: Soft vs. Hard Deletes
+# Relational Tables: Soft vs. Permanent Deletes
 
 ## Context and Problem statement
 
@@ -14,11 +14,11 @@ During discussion of the relation table model we thought about adding a deleted 
 ## Considered Options
 
 * Soft deletes: add `deleted_at` columns and update this field instead of deleting the row.
-* Hard deletes: delete the rows permanently.
+* Permanet deletes: delete the rows permanently.
 
 ## Decision Outcome
 
-The relational table model does hard deletes because we currently do not support soft deletes and revert afterwards. The events can still be consumed. If we add the possibility in the API to archive objects later we can still implement an `archived_at` column.
+The relational table model does permanent deletes because we currently do not support soft deletes and revert afterwards. The events can still be consumed. If we add the possibility in the API to archive objects later we can still implement an `archived_at` column.
 
 ### Positive Consequences
 
@@ -39,7 +39,7 @@ The relational table model does hard deletes because we currently do not support
 * Bad, because a lot of workarounds needed to get it working behaving the same as now
 * Bad, additional logic needed for house keeping
 
-### Hard deletes
+### Permanent deletes
 
 * Good, because the behavior is the same as now
 * Good, because SQL provides all the functionality needed out of the box
