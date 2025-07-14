@@ -1,0 +1,1 @@
+This page contains all the decision records written for Zitadel. 
