@@ -63,7 +63,7 @@ Delete the rows permanently.
 
 # Template
 
-The template is based on [this template](https://github.com/joelparkerhenderson/architecture-decision-record/tree/main/locales/en/templates/decision-record-template-of-the-madr-project)
+The template is based on [this template](https://github.com/joelparkerhenderson/architecture-decision-record/tree/main/locales/en/templates/decision-record-template-of-the-madr-project). Having a template does not mean that we have to follow strictly on it for each decision it sometimes makes sense to adjust to your needs. Please make sure to have at least Status, Deciders, Consulted, Date and Impacts.
 
 * Status: [proposed | rejected | accepted | deprecated | … | superseded by <link to decision record>]
 * Deciders: [list everyone involved in the decision]
@@ -98,3 +98,10 @@ Chosen option: "[option 1]", because [justification. e.g., only option, which me
 ## Pros and Cons of the Options
 
 [Each option gets its own sub heading including a detailed description of the option and a list of arguments for or against the option]
+
+### option 1
+
+[some description]
+
+* Good, because ...
+* Bad, because ...
