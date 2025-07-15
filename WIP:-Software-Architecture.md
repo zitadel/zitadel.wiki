@@ -150,3 +150,84 @@ Data like settings can be inherited through multiple levels in Zitadel.
 To achieve inheritance on such objects we create a row in the database with an empty instance id and no organization id for system, am existing instance id and no organization id for instance and existing instance and organization ids for organization.
 
 If an inherited instance object gets manipulated it is also reflected on org objects except if the organization has a custom overwrite for this field.
+
+# Project structure
+
+Overview of the file and folder structure of ZITADEL.
+
+Files and folders not mentioned on this level are used for build pipelines, dev environments or github specific files.
+
+## - cmd
+
+Code for the `zitadel`-cli. It is the main entry point for the ZITADEL server.
+
+## - console
+
+The ZITADEL Console is the GUI to manage resources of ZITADEL. It is a single page application written in Angular.
+
+## - docs
+
+Code and content of [the ZITADEL docs page](https://zitadel.com/docs). It is a docusaurus project.
+
+## - backend
+
+Zitadel server implementation.
+
+### -- api
+
+Implementation of the API server. The services map the requests and responses to / from domain objects and calls the domain logic to fulfill a request.
+
+### -- domain
+
+Contains the domain logic of Zitadel. e.g. managing instances.
+
+### -- storage
+
+#### --- cache
+
+Provides an abstraction for different caching providers.
+
+##### ---- connector
+
+Different adapters of the [cache](#----cache) interfaces.
+
+#### --- database
+
+Provides SQL dialect abstractions.
+
+##### ---- dialect
+
+SQL dialect specific implementations and migrations.
+
+##### ---- repository
+
+Implements the repositories defined in the [domain](#---domain) logic.
+
+#### --- eventstore
+
+Abstraction to write events on data manipulation.
+
+### -- telemetry
+
+Connectors to provide insights into a running Zitadel system. 
+
+#### --- logging
+
+Printing to standard out.
+
+#### --- metric
+
+Monitoring runtime statistics.
+
+#### --- tracing
+
+Writing distributed traces.
+
+
+## - api
+
+Protobuf API contracts.
+
+## - load-test
+
+Code to run load tests against Zitadel APIs.
