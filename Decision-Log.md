@@ -8,6 +8,7 @@ A template is provided at the [bottom of this page](#template).
 
 * Status: accepted
 * Deciders: @adlerhurst, @muhlemmer, @kkrime
+* Consulted:
 * Date: 2025-07-14
 * Impacts: Storage
 
@@ -66,6 +67,7 @@ The template is based on [this template](https://github.com/joelparkerhenderson/
 
 * Status: [proposed | rejected | accepted | deprecated | … | superseded by <link to decision record>]
 * Deciders: [list everyone involved in the decision]
+* Consulted: [list everyone consulted before the decision was made] 
 * Date: [YYYY-MM-DD when the decision was last updated]
 * Impacts: [List of [layers](https://github.com/zitadel/zitadel/wiki/WIP:-Software-Architecture) impacted]
 
