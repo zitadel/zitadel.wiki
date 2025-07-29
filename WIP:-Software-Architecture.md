@@ -138,6 +138,24 @@ The [OrganizationRepository](https://github.com/zitadel/zitadel/blob/clean-trans
 
 The event-driven pattern is used for asynchronous communication between different parts of the system. When a significant action occurs (e.g., a user should get notified), an event is published. Other parts of the system can subscribe to these events and react accordingly (e.g., by sending a notfication). This decouples components and improves scalability and resilience.
 
+## Command pattern
+
+This is work in progress. We DO intend to adjust the original pattern.
+
+https://refactoring.guru/design-patterns/command
+
+## Chain of responsibility
+
+This is work in progress. We DO intend to adjust the original pattern.
+
+https://refactoring.guru/design-patterns/chain-of-responsibility
+
+## Singleton
+
+This is work in progress. We do not intend to change any behavior of the original pattern.
+
+https://refactoring.guru/design-patterns/singleton
+
 # Inheritance 
 
 Data like settings can be inherited through multiple levels in Zitadel. 
