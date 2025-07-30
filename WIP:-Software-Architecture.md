@@ -138,6 +138,14 @@ The [OrganizationRepository](https://github.com/zitadel/zitadel/blob/clean-trans
 
 The event-driven pattern is used for asynchronous communication between different parts of the system. When a significant action occurs (e.g., a user should get notified), an event is published. Other parts of the system can subscribe to these events and react accordingly (e.g., by sending a notfication). This decouples components and improves scalability and resilience.
 
+## Hexagonal architecture
+
+This is work in progress. We DO intend to adjust the original pattern.
+
+The domain package defines the structs and all other packages must use these definitions. The other packages still can extend the structs to fulfill their purpose. 
+
+https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/hexagonal-architecture.html
+
 ## Command pattern
 
 This is work in progress. We DO intend to adjust the original pattern.
