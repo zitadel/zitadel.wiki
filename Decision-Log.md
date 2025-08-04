@@ -69,7 +69,7 @@ The template is based on [this template](https://github.com/joelparkerhenderson/
 * Deciders: [list everyone involved in the decision]
 * Consulted: [list everyone consulted before the decision was made] 
 * Date: [YYYY-MM-DD when the decision was last updated]
-* Impacts: [List of [layers](https://github.com/zitadel/zitadel/wiki/WIP:-Software-Architecture) impacted]
+* Impacts: [List of [layers](https://github.com/zitadel/zitadel/wiki/Software-Architecture) impacted]
 
 ## Context and Problem statement
 
