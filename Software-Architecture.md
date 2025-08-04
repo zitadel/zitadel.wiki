@@ -1,4 +1,7 @@
-This document contains the design descriptions of Zitadel's software architecture. It is valid for relational tables (starting with version 5).
+> [!WARNING]  
+> This document is work in progress and therefore objective to change.
+>
+> This document contains the design descriptions of Zitadel's software architecture. It is valid for relational tables (starting with version 5).
 
 The architecture is split into 3 main topics namely [presentation](#presentation-layer), [service](#service-layer) and [storage](#storage-layer) layer. Detailed information about the topics can be found in separate headings.
 
