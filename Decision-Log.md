@@ -4,6 +4,47 @@ A template is provided at the [bottom of this page](#template).
 
 ***
 
+# Architectural patterns of service layer
+
+> [!NOTE]
+> This decision log is work in progress.
+
+* Status: proposed
+* Deciders: @adlerhurst, ...?
+* Consulted: service layer, storage layer
+* Date: 2025-08-05
+* Impacts: service-layer, storage-layer
+
+## Context and Problem statement
+
+Due to linear scalability issues Zitadel moves from event driven architecture (referred as current architecture) to a architecture which stores the state changes directly to relational tables while still writing events for event sourcing (referred as new architecture). Refer to [this issue](https://github.com/zitadel/zitadel/issues/9599) for additional information.
+
+This decision results in an architectural shift in the service and storage layers of Zitadel. This log consolidates the decisions of architectural patterns used in the service layer (referred as domain logic).
+
+## Decision Drivers
+
+* Extendability
+* DevX of service layer
+* Simplicity of pattern(s)
+
+## Considered Options
+
+TODO(adlerhurst): summarize https://github.com/zitadel/zitadel/pull/9818
+
+## Decision Outcome
+
+Combination of the following patterns:
+
+* **hexagonal architecture**: The domain package defines objects and behaviors of its dependencies. Details can be found in [the Software architecture wiki chapter](https://github.com/zitadel/zitadel/wiki/Software-Architecture#hexagonal-architecture).
+* **repository pattern**: The storage used by the domain is abstracted in the repository pattern. It abstracts the logic of different storage solutions. Details can be found in [the Software architecture wiki chapter](https://github.com/zitadel/zitadel/wiki/Software-Architecture#repository-pattern).
+* **Command pattern**: Each operation is kept in a separate command which can be invoked by an API for example. Details can be found in [the Software architecture wiki chapter](https://github.com/zitadel/zitadel/wiki/Software-Architecture#command-pattern).
+* **Chain of responsibilities**: The invokers of the command pattern can be chained analog to golang's http middleware. Details can be found in [the Software architecture wiki chapter](https://github.com/zitadel/zitadel/wiki/Software-Architecture#chain-of-responsibility).
+* **Functional options**: To not overload function parameters optional parameters are abstracted in [functional options](https://github.com/uber-go/guide/blob/master/style.md#functional-options).
+
+### Positive Consequences
+
+### Negative Consequences
+
 # Repository definitions
 
 * Status: proposed
