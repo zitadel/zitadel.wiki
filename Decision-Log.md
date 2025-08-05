@@ -4,6 +4,63 @@ A template is provided at the [bottom of this page](#template).
 
 ***
 
+# Repository definitions
+
+* Status: proposed
+* Deciders: @adlerhurst, @kkrime, @muhlemmer
+* Consulted: service layer, storage layer
+* Date: 2025-08-05
+* Impacts: service-layer, storage-layer
+
+## Context and Problem statement
+
+During initial implementation of transactional tables there were multiple findings which define the default definitions of repositories. This log should provide clarity for engineers defining or implementing repositories.
+
+## Decision Drivers
+
+* DevX for service layer
+* time to implement
+
+## Considered Options
+
+* unified repositories
+
+## Decision Outcome
+
+Chosen option: "unified repositories", because other options would result in worse DevX or take longer to implement.
+
+### Positive Consequences
+
+* Syntax for repositories is simple and therefore DevX for service layer is good.
+
+### Negative Consequences
+
+Needs small refactoring of repositories already defined.
+
+## Pros and Cons of the Options
+
+### unified repositories
+
+Unified repositories with as little exceptions as possible. The unified repository provides the following methods:
+
+* `Get(context.Context, ...database.QueryOption) (*Object, error)`
+* `List(context.Context, ...database.QueryOption) ([]*Object, totalResult uint32, error)`
+* `Create(ctx context.Context, instance *AddObjectCommand) error`
+* `Update(context.Context, database.Condition) (int64, error)`
+* `Delete(context.Context, database.Condition) (int64, error)`
+
+Sub repositories provide the following methods:
+
+* `Get(context.Context, ...database.QueryOption) (*InstanceDomain, error)`
+* `List(context.Context, ...database.QueryOption) ([]*InstanceDomain, totalResult uint32, error)`
+* `Add(context.Context, *AddInstanceDomainCommand) error`
+* `Update(context.Context, database.Condition, ...database.Change) (int64, error)`
+* `Remove(context.Context, database.Condition) (int64, error)`
+
+* **Good**, because most repositories will look the same and therefore keeps the syntax for storage interaction simple
+* **Good**, because only small refactoring required.
+* **Bad**, because required parameters like the instance id is not required by a separate parameter
+
 # Relational Tables: Soft vs. Permanent Deletes
 
 * Status: accepted
