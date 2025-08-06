@@ -135,7 +135,7 @@ If the object allows [inheritance](#inheritance) the repository should provide a
 
 ### Example repository
 
-The [OrganizationRepository](https://github.com/zitadel/zitadel/blob/clean-transactional-propsal/backend/v3/domain/org.go#L86) is a good example to get started. It provides the basic methods including sub resources.
+The [OrganizationRepository](https://github.com/zitadel/zitadel/blob/clean-transactional-propsal/backend/v3/domain/organization.go#L71-L82) is a good example to get started. It provides the basic methods including sub resources.
 
 ## Event driven
 
