@@ -61,7 +61,51 @@ Self is an implicit permission granted to all users. Users always have permissio
 End-user permissions are managed through *"user grants"* and work independent from the internal AuthZ system.
 Their management and enforcement  is outside the scope of this document.
 
-# Data models
+# Data model
 
 <img alt="Zitadel internal AuthZ ERD" src="https://github.com/user-attachments/assets/e54f50a5-04d1-42a5-ab3a-0e5ffd51fae2" />
 
+Above is a simplefied ERD drawing of the internal AuthZ related tables. The tables are simplified and only define the identifiers
+used to define foreign constraints.
+
+## Table dependencies 
+
+Internal AuthZ depends on the following tables, however the complete definitions of these tables falls outside the scope of this document.
+
+- `instances` is the top level table
+- `organizations` are in a one-to-many relationship to instances:
+  - Multiple organization reference a single instance by the `instance_id` column. 
+- `projects` are in a one-to-many relationship to organizations.
+  - Multiple projects reference a single organization by the `instance_id` and `organzation_id` columns. 
+- `project_grants` are in a one-to-many relationship with projects and organizations as well.
+  - Multiple project grants reference a single project by the `instance_id`, `owner_organization_id` and `project_id` columns.
+  - Multiple project grants reference a single organization by the `instance_id` and `granted_organization_id` columns.
+  - The `owner_organization_id` column may never be equal to the `granted_organization_id` column of a record.
+- `users` are in a one-to-many relationship to organizations:
+  - Multiple users reference a single organization by the `instance_id` and `organzation_id` columns.
+
+## Internal Authz tables
+
+The following tables are direct part of the Internal AuthZ schema:
+
+- `role_permissions` define the mapping of a role name to the actual permission on instance level. There is a one-to-many relationship to instances.:
+  - Multiple roles reference a single instance by the `instance_id` column.
+  - The `role` column is not unique. A role may occur multiple times
+  - A permission may only be defined once for a role inside the instance. The primary key uses the `instance_id`, `role` and `permission` columns.
+- All the `*_administrator` tables assign administrator roles to a specific level object as a 2-dimensional join tables. It creates many-to-many relationships between the objects, users and their roles.
+  - `instance_administrators`:
+    - Multiple users reference a single instance by the `instance_id` column.
+    - Multiple users reference multiple roles from the `role_permissions` table by the `instance_id` and `role` columns.
+    - A role may only be defined once for a user on an instance. The primary key uses the `instance_id`, `user_id` and `role` columns.
+  - `organization_administrators`:
+    - Multiple users reference a multiple organizations by the `instance_id` and `organization_id` columns.
+    - Multiple users reference multiple roles from the `role_permissions` table by the `instance_id` and `role` columns.
+    - A role may only be defined once for a user on an organization. The primary key uses the `instance_id`, `organization_id`, `user_id` and `role` columns.
+  - `project_administrators`:
+    - Multiple users reference a multiple projects by the `instance_id` and `project_id` columns.
+    - Multiple users reference multiple roles from the `role_permissions` table by the `instance_id` and `role` columns.
+    - A role may only be defined once for a user on an project. The primary key uses the `instance_id`, `project_id`, `user_id` and `role` columns.
+  - `project_grant_administrators`:
+    - Multiple users reference a multiple projects grants by the `instance_id` and `project_grant_id` columns.
+    - Multiple users reference multiple roles from the `role_permissions` table by the `instance_id` and `role` columns.
+    - A role may only be defined once for a user on an project grant. The primary key uses the `instance_id`, `project_grant_id`, `user_id` and `role` columns.
