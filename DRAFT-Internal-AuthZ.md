@@ -63,5 +63,5 @@ Their management and enforcement  is outside the scope of this document.
 
 # Data models
 
-<img width="1405" height="958" alt="Zitadel internal AuthZ ERD" src="https://github.com/user-attachments/assets/e54f50a5-04d1-42a5-ab3a-0e5ffd51fae2" />
+<img alt="Zitadel internal AuthZ ERD" src="https://github.com/user-attachments/assets/e54f50a5-04d1-42a5-ab3a-0e5ffd51fae2" />
 
