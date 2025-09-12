@@ -1,0 +1,64 @@
+
+Internal AuthZ refers to the management and enforcement of Zitadel's API permissions and roles of administrator users of instances, organizations, project and project grant.
+This document acts as a target design for a new "permission framework" build on top of the Relational tables.
+
+# Definitions
+
+## RBAC
+
+Zitadel uses Roles which map to a set of permissions. The permissions are in the form of `user.write` or `org.read`. Permissions are defined as constants in the `internal/domains` package. Roles are defined on system and instance level. An organization or project will not have the ability of defining its own roles.
+
+### System roles
+
+System roles are defined in the runtime configuration and are applied to a system user, also part of the same config file.
+When a system user's token is verified, the user ID, user roles and system role-permission mapping are added to the context, and then passed to a Pl/SQL permission function.
+
+## Administrators
+
+Administrators are users which received an Internal AuthZ role to any of the [level](#levels) objects.
+
+## Levels
+
+Permissions are applied in a top-down fashion. A higher level permission of an administrator applies to all descendants of the object.
+
+### Instance
+
+The instance acts as a top-level container for all other objects in Zitadel. Roles can be assigned to any user of the instance, which makes them *"instance administrators"*. Through [RBAC](#rbac), permissions obtained on instance level applies to all objects in the instance.
+
+### Organization
+
+Organizations are business-level objects that contain projects, users and are capable of overriding some instance level settings and policies.
+Organization roles can be assigned to any user of the instance, which makes them *"organization administrators"*
+Through [RBAC](#rbac), permissions obtained on organization level apply to all objects in the organization, with special consideration for [Project Grants](#project-grant). Any permission obtained through the [Instance](#instance) apply recursively to the organization. However, permissions obtained from an organization do not apply to the instance or other organizations.
+
+### Project
+
+Projects organize applications, APIs and [User Grants](#user-grants) for end-user permissions.
+Projects are "owned" by one organization, currently identified through the `resource_owner`.
+Project roles can be assigned to any user of the instance, which makes them *"project administrators"*
+Through [RBAC](#rbac), permissions obtained on project level apply to all objects in the project, excluding [Project Grants](#project-grant).
+Any permission obtained through the [Instance](#instance) or owning [Organization](#organization) apply recursively to the project.
+However, permissions obtained from a project do not apply to the instance, organizations or any other project.
+
+### Project Grant
+
+Project Grants allow the management of [User Grants](#user-grants) through another organization then the [Project's](#project) owning [organization](#organization).
+A project grant is "owned" by the granting organization the project belongs to, currently identified through the `resource_owner`.
+Project Grant roles can be assigned to any user of the instance, which makes them *"project grant administrators"*
+Through [RBAC](#rbac), permissions obtained on project level apply to all objects in the project grant.
+Any permission obtained through the [Instance](#instance) or obtained through the **granted** organization apply recursively to the project.
+Note: permissions obtained though the owning organization do not apply to the Project Grant.
+However, permissions obtained though the owning organization do not apply to the Project Grant. Permissions obtained from a project grant do not apply to the instance, organizations, project or any other project grant.
+
+### Self
+
+Self is an implicit permission granted to all users. Users always have permission to read and write to their own user object.
+
+**Discussion**: do we want to keep this, or just define a default role that is assigned to all users?
+
+## User grants
+
+End-user permissions are managed through *"user grants"* and work independent from the internal AuthZ system.
+Their management and enforcement  is outside the scope of this document.
+
+# Data models
