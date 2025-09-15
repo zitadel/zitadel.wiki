@@ -109,3 +109,7 @@ The following tables are direct part of the Internal AuthZ schema:
     - Multiple users reference a multiple projects grants by the `instance_id` and `project_grant_id` columns.
     - Multiple users reference multiple roles from the `role_permissions` table by the `instance_id` and `role` columns.
     - A role may only be defined once for a user on an project grant. The primary key uses the `instance_id`, `project_grant_id`, `user_id` and `role` columns.
+
+# Enforcement
+
+Section TBD
