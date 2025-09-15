@@ -4,6 +4,75 @@ A template is provided at the [bottom of this page](#template).
 
 ***
 
+# Filter on sub table responses
+
+* Status: accepted
+* Deciders: @livio-a, @adlerhurst
+* Consulted: @livio-a, @adlerhurst
+* Date: 2025-09-15
+* Impacts: service-layer, storage-layer
+
+## Context and Problem statement
+
+Repository queries often need to find a primary object by searching through its related sub-objects, such as finding an `Organization` by one of its `Domains`. This raises a fundamental question about the data returned: should the `Organization` object include all of its domains, or should it only contain the specific domain that satisfied the search criteria?
+
+For example, if the `List` method of the `OrganizationRepository` is called with a `database.Condition` to filter by a specific domain, should the resulting `domain.Organization` objects contain all of their domains, or just the one that matched the condition?
+
+## Decision Drivers
+
+* service layer devX
+* predictable repository results
+
+## Considered Options
+
+* return all sub objects
+* return sub objects matching the filter
+
+## Decision Outcome
+
+Chosen option: "return all sub objects", because it is expected to match the service layer requirements best and provides a predictable repository result.
+
+### Positive Consequences
+
+* single database call to get all information of an object
+* service layer can use all sub resources without additional get by id
+* devX is high because the result is not impacted by the filter
+
+### Negative Consequences
+
+* potential over fetching if not all data are used
+
+## Pros and Cons of the Options
+
+### return all sub objects
+
+Returns all sub objects of the object matching the filter. For example if an org is filtered by a domain it returns all domains of the found org.
+
+* Good, because the logic of the service layer must not check for additional sub objects
+* Good, because no additional database query is needed to get all sub resources
+* Good, because the result is not impacted by the filter
+* Bad, small performance overhead if not all sub objects are needed
+
+### return sub objects matching the filter
+
+Returns only the sub objects matching the filter. For example if an org is filtered by a domain it returns only the domains matching the filter of the found org.
+
+* Good, only data requested get returned
+* Bad, additional database query if more data are needed
+
+## Affected Code
+
+This decision primarily impacts the repository implementations within `backend/v3/storage/`. When a `database.Condition` is used to filter on a sub-resource (e.g., a domain), the query must be constructed in a way that it still returns the complete root object (e.g., the organization) with all its sub-resources, not just the one that matched the filter.
+
+This affects how `database.StatementBuilder` is used in the various repository methods that perform searches. The logic will need to correctly join tables for filtering but select all related sub-resources for the final result.
+
+Key areas include:
+
+* The repository implementations for entities like `Org` and `User` that use the generic `repository` struct from `backend/v3/storage/database/repository/repository.go`.
+* The construction of `database.Condition` and how it's translated into SQL within the `writeCondition` function and similar query-building logic.
+
+***
+
 # Architectural patterns of service layer
 
 > [!NOTE]
@@ -44,6 +113,8 @@ Combination of the following patterns:
 ### Positive Consequences
 
 ### Negative Consequences
+
+***
 
 # Repository definitions
 
@@ -101,6 +172,8 @@ Sub repositories provide the following methods:
 * **Good**, because most repositories will look the same and therefore keeps the syntax for storage interaction simple
 * **Good**, because only small refactoring required.
 * **Bad**, because required parameters like the instance id is not required by a separate parameter
+
+***
 
 # Relational Tables: Soft vs. Permanent Deletes
 
