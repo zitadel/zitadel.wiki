@@ -4,6 +4,74 @@ A template is provided at the [bottom of this page](#template).
 
 ***
 
+# Project Grant IDs
+
+* Status: accepted
+* Deciders: @stebenz
+* Consulted: @livio-a, @adlerhurst
+* Date: 2025-09-19
+* Impacts: Service Layer
+
+## Context and Problem statement
+
+Project grants are links between a project and an organization, which the project is granted to.
+This includes internal permissions as a subresource, which impacts what other users are able to change, and authorizations, which are a link itself to either a project or a project grant and impact what users should be able to do in applications.
+
+Problem statement: Should the project grant have a unique ID or should it only be the link with essentially the ID being the information of the project and organization it's granted to?
+
+## Decision Drivers
+
+- Resource management, what is easiest to manage the resource project grant?
+- Other linking, what is best for other linking resources?
+- Backwards compatibility, how was it handled before?
+
+## Considered Options
+
+- ID is generated, as it was before, to manage project grants you are forced to provide the ID
+- ID is the organization the project is granted to, new option, means the ID is not unique anymore as multiple projects can be granted to the same organization
+- ID is generated, as it was before, to manage project grants you can provide the ID, or the combination of project and organization the project is granted to and the ID is queried
+
+## Decision Outcome
+
+Chosen option: "option 3", because we need to be backwards compatible, are able to provide better UX because you are only interested in the project and granted organization and you don't have to change the authorization resource as it still contains the project and project grant ID.
+
+### Positive Consequences
+
+Management the old way is still possible as you are forced to provide the project grant ID to manage the resource.
+Management the new way is possible as you can provide the project and granted organization and query the project grant ID as the combination has to be unique.
+Authorizations don't have to be changed as the the project and granted organization are unchanged.
+
+### Negative Consequences
+
+The ID still has to be generated, even if it then rather irrelevant.
+
+## Pros and Cons of the Options
+
+[Each option gets its own sub heading including a detailed description of the option and a list of arguments for or against the option]
+
+### option 1
+
+ID is generated, as it was before, to manage project grants you are forced to provide the ID.
+
+* Good, because no changes on the resources
+* Bad, because API improvement is not possible as you still have to provide the ID
+
+### option 2
+
+ID is the organization the project is granted to, new option, means the ID is not unique anymore as multiple projects can be granted to the same organization
+
+* Good, because API improvement possible, other resources are not impacted
+* Bad, because implementation in the backend has to cleaned up as always the combination has to be validated.
+
+### option 3
+
+ID is generated, as it was before, to manage project grants you can provide the ID, or the combination of project and organization the project is granted to and the ID is queried
+
+* Good, because API improvement is not possible, other resources are not impacted
+* Bad, because generated ID is still there
+
+***
+
 # Filter on sub table responses
 
 * Status: accepted
