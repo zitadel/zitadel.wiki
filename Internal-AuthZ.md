@@ -44,6 +44,13 @@ Self is an implicit permission granted to all users. Users always have permissio
 
 End-user permissions are managed through _"authorizations"_ and work independent from the internal AuthZ system. Their management and enforcement is outside the scope of this document.
 
+# Visualization
+
+This visualization shows how the current resources are managed and to which resourceowner they belong.
+The color provides information on use cases and how the resources are structured on the different levels.
+
+![Zitadel internal AuthZ Visualization](https://github.com/user-attachments/assets/78882bc8-9379-4c76-8ccf-db1e1b1b70c3)
+
 # Data model
 
 ![Zitadel internal AuthZ ERD](https://github.com/user-attachments/assets/e54f50a5-04d1-42a5-ab3a-0e5ffd51fae2) Above is a simplified ERD drawing of the internal AuthZ related tables. The tables are simplified and only define the identifiers used to define foreign constraints.
