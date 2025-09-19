@@ -92,7 +92,7 @@ The following tables are direct part of the Internal AuthZ schema:
   - Multiple roles reference a single instance by the `instance_id` column.
   - The `role` column is not unique. A role may occur multiple times
   - A permission may only be defined once for a role inside the instance. The primary key uses the `instance_id`, `role` and `permission` columns.
-- All the `*_administrator` tables assign administrator roles to a specific level object as a 2-dimensional join tables. It creates many-to-many relationships between the objects, users and their roles.
+- All the `*_administrators` tables assign administrator roles to a specific level object as a 2-dimensional join tables. It creates many-to-many relationships between the objects, users and their roles.
   - `instance_administrators`:
     - Multiple users reference a single instance by the `instance_id` column.
     - Multiple users reference multiple roles from the `role_permissions` table by the `instance_id` and `role` columns.
@@ -112,4 +112,49 @@ The following tables are direct part of the Internal AuthZ schema:
 
 # Enforcement
 
-Section TBD
+## Service layer
+
+The service layer sets a required permission through a repository *option*. For example during a "Get User" API request, the service layer sets `user.write` as a required permission the the repository call. It may be desired to make repository calls without permissions, for example during OIDC requests where resources need to be read for token claims, outside the internal permission model. In such cases no permission option is passed to the repository package.
+
+## Repository
+
+The repository package is responsible for enforcing a particular permission. There is three modes of operation when interacting with resources.
+
+1. Writing to a resource (command);
+2. Getting a single object from a resource;
+3. Searching a resource;
+
+### Write commands
+
+Before a write command is processed by the repository, a single check is made if the authenticated user has the required permission by the command package.
+Through a helper function in Go an SQL query executes the following logic:
+
+1. Find if the user has a role at the applicable `level` or higher. (Through a `*_administrator` table)
+2. Find if an of the roles provide the required permission. (Through the `role_permissions` table)
+3. When the user has the role, process the command. Otherwise return a permission denied error.
+
+### Getting an object
+
+When a get query for a single object is executed, a SQL function can assert if the required permission is given to read the object.
+This saves a permission check roundtrip.
+
+1. Find if the user has a role at the applicable `level` or higher. (Through a `*_administrator` table)
+2. Find if an of the roles provide the required permission. (Through the `role_permissions` table)
+3. When the user has the role, process the query. Otherwise return a permission denied error.
+
+### Searching a resource
+
+After a search, multiple objects may be returned. Enforcing permissions per object has a big impact on performance.
+For each object, a permission function would need to be executed.
+Instead, a determination is made which resources a user is allowed to access and that resulting list is applied as a filter to the search query.
+A SQL function finds a list of resources the users has the required permission to. It may return a boolean variable if the permission was granted on instance level. In that case all objects in the resource are accessible to the user.
+
+1. Use the required permission to find all roles that grant it. (Through the `role_permissions` table)
+2. Find if the role is granted to the user on instance level. (Through the `instance_administrators` table). Terminate and return `true` if the role was found.
+3. When the resource belongs to an organization or lower level, find all the organizations the user has any of the granting roles. (Through the `organization_administrators` table).
+4. When the resource belongs to an project, find all the projects the user has any of the granting roles. (Though the `project_administrators` table).
+5. When the resource belongs to an project grant, find all the project grants the user has any of the granting roles. (Though the `project_grant_administrators` table).
+6. Return the found arrays of organization, project and project grant IDs.
+
+**Note:** from a permission perspective project grants belong to the granted organization.
+
