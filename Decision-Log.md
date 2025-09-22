@@ -2,6 +2,42 @@ This page contains all the decision records written for Zitadel. The order of th
 
 A template is provided at the [bottom of this page](#template).
 
+# API beta versions
+
+* Status: accepted
+* Deciders: @livio-a, @muhlemmer
+* Consulted: 
+* Date: 2025-09-22
+* Impacts: service-layer
+
+## Context and Problem statement
+
+APIs (services and endpoints) were designed / marked as beta for various reasons (allow breaking changes in the API design if needed, feature itself no yet GA yet, ...). This led to confusion from developers if  and when they should use the endpoints (esp. if a corresponding v1 endpoint was additionally marked as deprecated and referred to the v2beta endpoint.
+
+## Decision Drivers
+
+- Simplicity and devX of the API (for consumers)
+- current complexity / combinations of available versions (for support and testing)
+
+## Considered Options
+
+- removal of current / prevention of future beta endpoints
+- automated rewrite for beta endpoints to corresponding GA endpoints
+
+## Decision Outcome
+
+Chosen option: "removal of current / prevention of future beta endpoints", because it solves both external and internal needs the easiest way.
+
+### Positive Consequences
+
+Clear API, where ideally there's a single API version (which can basically be ignored) for an endpoint. In case there's ever a really breaking change, requiring a new version a new major version (without beta) is created and served alongside the old GA.
+Way less code to maintain and potential issues, where a GA endpoint is fixed, but a beta endpoint is missed.
+
+
+### Negative Consequences
+
+There needs to be another version change from current v2beta endpoints to v2, which could once again confuse some people.
+
 ***
 
 # Project Grant IDs
