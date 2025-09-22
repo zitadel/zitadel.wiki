@@ -6,7 +6,7 @@ A template is provided at the [bottom of this page](#template).
 
 * Status: accepted
 * Deciders: @livio-a, @muhlemmer
-* Consulted: 
+* Consulted: service-layer / architecture
 * Date: 2025-09-22
 * Impacts: service-layer
 
