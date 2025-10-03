@@ -2,6 +2,89 @@ This page contains all the decision records written for Zitadel. The order of th
 
 A template is provided at the [bottom of this page](#template).
 
+# Naming of relational tables and referencing columns
+
+* Status: proposed
+* Deciders: @muhlemmer, @adlerhurst, @livio-a
+* Consulted: Storage (internal decision)
+* Date: 2025-09-26
+* Impacts: Storage
+
+## Context and Problem statement
+
+No policy on the naming of columns which reference columns form other tables in foreign constraints.
+This resulted in inconsistent naming formats while implementing the new relational tables.
+Some of the names like `org_id` were used based on historical convention.
+
+## Decision Drivers
+
+Use a unified style for table and column names.
+The decided format is opinionated, there's no technical impact.
+
+## Considered Options
+
+- none other than proposed
+
+## Decision Outcome
+
+- We use unquoted names for [identifiers](https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-IDENTIFIERS) (schema, tables, columns). 
+- Table names are in the plural form of the objects they store. We don't use abbreviations. For example:
+  - A user is stored in the `zitadel.users` table
+  - An organization is stored in the `zitadel.organizations` table
+- Column names describe the property or field of the object in singular form. For example `name` stores the name of an organization.
+- The main identifier column is called `id` and is usually part of the primary key.
+- Columns that reference a column from another table, usually in a foreign key:
+  - Use the foreign table's name in singular form,
+  - Suffixed with the column's name
+  - Separated by an underscore.
+  - For example: `organization_id` references the `id` column of the `organizations` table.
+
+<details>
+
+<summary>Full example</summary>
+
+```sql
+CREATE SCHEMA zitadel;
+
+CREATE TABLE zitadel.instances
+(
+    id text NOT NULL,
+    PRIMARY KEY (id)
+);
+
+CREATE TABLE zitadel.organizations
+(
+    instance_id text NOT NULL,
+    id text NOT NULL,
+    name text,
+
+    PRIMARY KEY (instance_id, id),
+    FOREIGN KEY (instance_id)
+        REFERENCES zitadel.instances (id)
+);
+
+CREATE TABLE zitadel.users
+(
+    instance_id text NOT NULL,
+    id text NOT NULL,
+    organization_id text NOT NULL,
+    PRIMARY KEY (instance_id, id),
+    FOREIGN KEY (instance_id, organization_id)
+        REFERENCES zitadel.organizations (instance_id, id)
+);
+```
+
+</details>
+
+### Positive Consequences
+
+- clear naming leads to better understanding of relations
+- cleat naming leads to better maintainabilty 
+
+### Negative Consequences
+
+- needs a bit of refactoring for tables that already violate the new decision.
+
 # API beta versions
 
 * Status: accepted
