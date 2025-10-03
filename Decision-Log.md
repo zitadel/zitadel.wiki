@@ -2,6 +2,126 @@ This page contains all the decision records written for Zitadel. The order of th
 
 A template is provided at the [bottom of this page](#template).
 
+# Expose primary key definition in Repository interfaces
+
+* Status: proposed
+* Deciders: @adlerhurst, @kkrime
+* Consulted: @IAM-Marco
+* Date: 2025-09-27
+* Impacts:
+  * Storage layer
+  * Service layer
+
+## Context and Problem statement
+
+Relational table's primary keys are part of the SQL table definition.
+However, by abstraction through the repository interfaces callers (service layer) have no clear understanding of the primary key definion.
+This might lead to confusion during implementation:
+
+- The repository makes a sanity check on required conditions before query execution and returns an error if the condition was not met.
+- When a `Get` method is executed, an error is returned if not exactly one row is found. `Get` replaces the legacy `GetXxxByID` methods we have on projections. However, a list of flexible conditions can be passed.
+- Operations like `UPDATE` and `DELETE` should often only affect a single row, identified by the primary key. If the primary key conditions are missing an error is returned.
+
+Because there is no "type safety" enforced here, the errors are returned during runtime.
+When all possible combinations of API arguments are not properly tested such errors are actually bugs in the experience of the end-user.
+(The API should do it's own input validation, but a programmer's error is easily made).
+
+## Decision Drivers
+
+- Expose the primary key in the repository interfaces for documentation purposes
+- Ease of use of the repositories
+
+## Considered Options
+
+1. Use only code comments (Go doc)
+2. Use type-safety in repository constructor
+3. Use helper methods in the repository interfaces
+
+## Decision Outcome
+
+Option 3: Use helper methods in the repository interfaces. For example the `ProjectRoleRepository` introduced to two methods as part of this proposal.
+
+1. [`PrimaryKeyColumns()`](https://github.com/zitadel/zitadel/blob/ee3654fe6f1c6f5514b7de38a54efe746f9b47cf/backend/v3/domain/project.go#L129) returns a slice of `Column` containing the underlying table's primary key columns. This method may not have a direct benefit for the package consumer, but it sets the requirement for the implementation to provide this method. In turn it allows the repository to [validate](https://github.com/zitadel/zitadel/blob/ee3654fe6f1c6f5514b7de38a54efe746f9b47cf/backend/v3/storage/database/repository/repository.go#L36-L46) set Conditions for certain operations. For example, Update and Delete of a single object should always have the primary key set.
+2. [`PrimaryKeyCondition(instanceID, projectID, key string)`](https://github.com/zitadel/zitadel/blob/ee3654fe6f1c6f5514b7de38a54efe746f9b47cf/backend/v3/domain/project.go#L150) return an `And` condition containing the corresponding conditions of the arguments. Package consumers can now easily use this condition to emulate `Get` by ID / key. Or easily Update / Delete a single object without guessing the required columns.
+
+<details>
+
+<summary>Simplified interface with proposed methods</summary>
+
+```go
+type ProjectRoleRepository interface {
+    // PrimaryKeyColumns returns the columns for the primary key fields
+	PrimaryKeyColumns() []database.Column
+    // PrimaryKeyCondition returns a filter on the primary key fields.
+	PrimaryKeyCondition(instanceID, projectID, key string) database.Condition
+}
+```
+
+</details>
+
+<details>
+
+<summary>Example usage</summary>
+
+```go
+// Get one role by ID and key
+role, err := roleRepo.Get(CTX, pool, database.WithCondition(
+    roleRepo.PrimaryKeyCondition(instanceID, projectID, key),
+))
+
+// Update one role by ID and key
+rows, err := repo.Update(ctx, tx,
+    roleRepo.PrimaryKeyCondition(instanceID, projectID, key),
+    changes...,
+)
+
+// Delete one role by ID and key
+rows, err := repo.Delete(ctx, tx,
+    roleRepo.PrimaryKeyCondition(instanceID, projectID, key),
+)
+
+```
+
+</details>
+
+### Positive Consequences
+
+- Clarity to the engineer integrating with the repositories
+- Less bugs
+- Reusable sanity checks in the repository implementations
+
+### Negative Consequences
+
+- Little more to implement in the repositories
+
+## Pros and Cons of the Options
+
+### option 1
+
+Use only code comments (Go doc)
+
+* Good, easiest to achieve
+* Bad, we tend to neglect documenting our code.
+* Bad, does not assist the engineer in preventing the documented error.
+
+### option 2
+
+Use type-safety in repository constructor. Previously it was proposed to pass fixed arguments to a repository's constructor for example:
+
+```go
+func ProjectRepository(instanceID, orgID string) domain.ProjectRepository
+```
+
+* Good, type safety when constructing the repository. Eg, the `instance_id` is required for each method and can never be forgotten.
+* Bad, reduces flexibility when other type of queries need to be executed.
+
+### option 3
+
+Use helper methods in the repository interfaces.
+
+* Good, easy to implement, consume and document
+* Bad, does not eliminate the risk of runtime errors entirely
+
 # Naming of relational tables and referencing columns
 
 * Status: proposed
