@@ -4,7 +4,7 @@ A template is provided at the [bottom of this page](#template).
 
 # Expose primary key definition in Repository interfaces
 
-* Status: proposed
+* Status: approved
 * Deciders: @adlerhurst, @kkrime
 * Consulted: @IAM-Marco
 * Date: 2025-09-27
