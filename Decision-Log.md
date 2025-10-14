@@ -122,9 +122,13 @@ Use helper methods in the repository interfaces.
 * Good, easy to implement, consume and document
 * Bad, does not eliminate the risk of runtime errors entirely
 
+
+***
+
+
 # Naming of relational tables and referencing columns
 
-* Status: proposed
+* Status: approved
 * Deciders: @muhlemmer, @adlerhurst, @livio-a
 * Consulted: Storage (internal decision)
 * Date: 2025-09-26
