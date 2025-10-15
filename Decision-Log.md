@@ -545,6 +545,12 @@ Delete the rows permanently.
 
 # Template
 
+Below you can find the template a decision record.
+We want to keep the records lean so feel free to adjust the record to your needs.
+
+```md
+# Title
+
 The template is based on [this template](https://github.com/joelparkerhenderson/architecture-decision-record/tree/main/locales/en/templates/decision-record-template-of-the-madr-project). Having a template does not mean that we have to follow strictly on it for each decision it sometimes makes sense to adjust to your needs. Please make sure to have at least Status, Deciders, Consulted, Date and Impacts.
 
 * Status: [proposed | rejected | accepted | deprecated | … | superseded by <link to decision record>]
@@ -587,3 +593,4 @@ Chosen option: "[option 1]", because [justification. e.g., only option, which me
 
 * Good, because ...
 * Bad, because ...
+```
