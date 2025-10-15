@@ -2,6 +2,176 @@ This page contains all the decision records written for Zitadel. The order of th
 
 A template is provided at the [bottom of this page](#template).
 
+# Consistent sub repository definition
+
+* Status: proposed
+* Deciders: @adlerhurst
+* Consulted: @kkrime @IAM-marco
+* Date: 2025-10-15
+* Impacts: service layer, storage layer
+
+## Context and Problem statement
+
+Currently there are two ways repositories are designed:
+
+1. sub resources can be accessed through methods of the parent. For example:  
+    ```go
+    type CommandOpts struct {
+        organizationRepo       OrganizationRepository
+    }
+    type OrganizationRepository interface {
+        Domains() ProjectGrantRepository
+    }
+    type CommandOpts struct {
+        organizationRepo       OrganizationRepository
+    }
+    ```
+2. each repository has its own constructor. For example:  
+    ```go
+    type CommandOpts struct {
+        organizationRepo       OrganizationRepository
+        organizationDomainRepo OrganizationDomainRepository
+    }
+    ```
+
+This decision record clarifies which design is used for Zitadel.
+
+## Decision Drivers
+
+* Improve ease of use for the service layer
+
+## Considered Options
+
+1. access sub repositories through methods of parent
+2. sub resources as separate repositories
+
+## Decision Outcome
+
+Chosen option: "sub resources as separate repositories", because it simplifies the service layer by allowing direct access to sub-resource repositories without needing to go through the parent repository.
+
+### Positive Consequences
+
+* sub repositories are easy to access
+* clear separation of concerns
+
+### Negative Consequences
+
+* When filtering a list of parent objects, applying corresponding filters to their sub-resources requires passing the query to multiple, separate repository methods, which could be complex to manage.
+* refactoring of existing repos needed
+
+## Pros and Cons of the Options
+
+### access sub repositories through methods of parent
+
+Repository of sub objects (e.g. `OrganizationDomainRepository`) must be accessed through the parent repository (e.g. `OrganizationRepository.Domains()`). If the method is called the parent repository loads the sub resources on read operations.
+
+#### example
+
+```go
+type OrganizationRepository interface {
+    Domains() OrganizationDomainRepository
+}
+
+type OrganizationDomainRepository interface {
+    Get(...) (*OrganizationDomain, error)
+    List(...) ([]*OrganizationDomain, error)
+}
+
+type CommandOpts struct {
+    // OrganizationDomainRepository can only be accessed through the `organizationRepo.Domains()` method
+    organizationRepo OrganizationRepository
+}
+```
+
+* Good, shows object graph
+* Bad, managing sub-resources should not require calls to the parent repository
+* Bad, it adds boilerplate calls to the domain logic
+* Bad, implicit logic on the sub resource methods
+
+### sub resources as separate repositories
+
+All resources have their own repository, the repositories can be accessed through the constructor defined in the `CommandOpts`. If an object allows to load sub resources the repository must define a `Load<Object>` method which explicitly defines which sub resources to load.
+
+For polymorphic objects like `User` it is still reasonable to define sub repositories which handle one manifestation each.
+This is considered a special case where the sub-repositories don't represent a parent-child relationship (like an organization and its domains), but rather different facets of the same core entity (`User`). This pattern is acceptable only for handling such polymorphic resources.
+
+#### sub resource example
+
+```go
+type OrganizationRepository interface {
+    Get(...) (*Organization, error)
+    // LoadDomains loads the domains of the given organizations.
+    // If it is called the [Organization].Domains field will be set on future calls to Get or List.
+    LoadDomains() OrganizationRepository
+    ...
+}
+
+type OrganizationDomainRepository interface {
+    Get(...) (*OrganizationDomain, error)
+    ...
+}
+
+type CommandOpts struct {
+    organizationRepo OrganizationRepository
+    organizationDomainRepo OrganizationDomainRepository
+}
+```
+
+#### polymorphic objects example
+
+```go
+type User struct {
+    // one of the following fields is set based on the type of the user
+    *Human
+    *Machine
+}
+
+type UserRepository interface{
+    // Returns the user with one of the manifestation fields set
+    Get(...) (*User, error)
+    List(...) ([]*User, error)
+    Delete(...) error
+    // Update allows changes which the manifestations have in common
+    // e.g. setting the state
+    Update(...) (int64, error)
+
+    Human() HumanUserRepository
+    Machine() MachineUserRepository
+}
+
+type HumanUserRepository interface {
+    Create(...) error
+    // Update allows changes which are specific for a human user
+    Update(...) (int64, error)
+}
+
+type MachineUserRepository interface {
+    Create(...) error
+    // Update allows changes which are specific for a machine user
+    Update(...) (int64, error)
+}
+
+type CommandOpts struct {
+    userRepo UserRepository
+}
+```
+
+* Good, no implicit logic
+* Good, no additional calls in domain logic
+* Good, manifestations are explicitly defined
+* Bad, needs adjustments to current code
+
+## Implementation Plan
+
+This change will be implemented incrementally to avoid a large, disruptive refactoring.
+
+1. **New Code:** All new repositories and services must follow the chosen "separate repositories" pattern.
+2. **Refactoring:** Existing repositories will be refactored on a case-by-case basis when a feature related to them is being worked on. A tracking issue will be created to list all repositories that still need to be migrated.
+3. **Priority:** The `OrganizationRepository` will be the first to be refactored to serve as a blueprint for other migrations.
+
+***
+
+
 # Expose primary key definition in Repository interfaces
 
 * Status: approved
