@@ -20,7 +20,7 @@ Currently there are two ways repositories are designed:
         organizationRepo       OrganizationRepository
     }
     type OrganizationRepository interface {
-        Domains() ProjectGrantRepository
+        Domains() OrganizationDomainRepository
     }
     type CommandOpts struct {
         organizationRepo       OrganizationRepository
@@ -47,7 +47,7 @@ This decision record clarifies which design is used for Zitadel.
 
 ## Decision Outcome
 
-Chosen option: "sub resources as separate repositories", because it simplifies the service layer by allowing direct access to sub-resource repositories without needing to go through the parent repository.
+Chosen option: "sub resources as separate repositories", because it simplifies the service layer by allowing direct access to sub-resource repositories without needing to go through the parent repository. Repositories of polymorphic objects like `User` still contain sub repositories for each manifestation.
 
 ### Positive Consequences
 
