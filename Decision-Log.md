@@ -4,7 +4,7 @@ A template is provided at the [bottom of this page](#template).
 
 # Consistent sub repository definition
 
-* Status: proposed
+* Status: accepted
 * Deciders: @adlerhurst
 * Consulted: @kkrime @IAM-marco
 * Date: 2025-10-15
