@@ -171,6 +171,10 @@ type repositoryColumns interface {
     InstanceIDColumn() database.Column
     IDColumn() database.Column
 }
+
+type Repository[T any] interface {
+    repositoryColumns
+}
 ```
 
 Additionally to the columns the primary key of the table is specified through the `PrimaryKeyColumns()`-method.
@@ -191,6 +195,10 @@ type repositoryConditions interface {
     InstanceIDCondition(instanceID string) database.Condition
     NameCondition(op database.TextOperation, name string) database.Condition
 }
+
+type Repository[T any] interface {
+    repositoryConditions
+}
 ```
 
 To make Primary key lookups easier a `PrimaryKeyCondition(...)`-method allows to filter by the primary key columns. If there are multiple columns the conditions are combined using `database.And`.
@@ -210,11 +218,15 @@ To keep the repositories clean it is abstracted in a separate interface which is
 type repositoryChanges interface {
     SetName(name string) database.Change
 }
+
+type Repository[T any] interface {
+    repositoryChanges
+}
 ```
 
 ### Special cases
 
-There are cases where the methods mentioned above do not make sense. Examples are
+There are cases where the methods mentioned above do not make sense or not enough. Examples are
 
 #### Set
 
@@ -228,13 +240,47 @@ type Repository[T any] interface {
 }
 ```
 
-#### GetInherited
+#### Load_SubResource_
 
-If the object allows [inheritance](#inheritance) the repository should provide a method to get the object merged with higher levels.
+If objects contain sub resources the repository can define a method `Load<SubResource>()`. When this method is called the repository MUST include the sub resource in the result set.
+
+This is useful if the domain logic wants to filter objects based on sub resources. A use case in Zitadel is getting the instance by a domain name or users by metadata.
+
+```go
+type Repository[T any] interface {
+    LoadDomains() Repository[T] 
+}
+```
+
+After calling the method it is safe to use conditions of the repository of the sub resource because the tables are joined in the repository implementation.
+
+#### Polymorphic objects
+
+For polymorphic objects like `User` repositories provide methods to work with manifestations of the object. The methods return repositories the these manifestations. Querying these objects SHOULD not be part of the repositories representing a manifestation. The base repository SHOULD still provide functionality to do operations on global fields. 
+
+```go
+type Repository[T any] interface {
+    Get(context.Context, database.QueryExecutor, ...database.QueryOption) (*T, error)
+    List(context.Context, database.QueryExecutor, ...database.QueryOption) ([]*T, error)
+    Update(context.Context, database.QueryExecutor, database.Condition, ...database.Change) (int64, error)
+    Delete(context.Context, database.QueryExecutor, database.Condition) (int64, error)
+
+    ManifestationA() ManifestationARepository
+    ManifestationB() ManifestationBRepository
+}
+
+type ManifestationARepository interface {
+    manifestationAColumns
+    manifestationAChanges
+    manifestationAConditions
+    Update(context.Context, database.QueryExecutor, database.Condition, ...database.Change) (int64, error)
+    Delete(context.Context, database.QueryExecutor, database.Condition) (int64, error)
+}
+```
 
 ### Example repository
 
-The [OrganizationRepository](https://github.com/zitadel/zitadel/blob/clean-transactional-propsal/backend/v3/domain/organization.go#L71-L82) is a good example to get started. It provides the basic methods including sub resources.
+The [OrganizationRepository](https://github.com/zitadel/zitadel/blob/main/internal/query/organization.go) is a good example to get started. It provides the basic methods including sub resources.
 
 ## Event driven
 
