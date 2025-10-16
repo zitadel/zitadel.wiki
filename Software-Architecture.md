@@ -85,6 +85,7 @@ Zitadel v5 and newer store events for auditing instead of source of truth. Event
 The events are appended to a database table which ensures ordering of the events like in versions previous v5 but does not provide the sequence field to strictly order events on an aggregate id. The ordering is guaranteed on a global level.
 
 An event consists of:
+
 * an event type (e.g. `user.added`)
 * the payload of the event as JSON
 * information about the actor who triggered the event
@@ -97,7 +98,15 @@ The queue is used to execute tasks in an [event driven](#event-driven) fashion. 
 
 ## Repository pattern
 
-Abstraction to interact with a storage like a database.
+Abstraction to interact with a storage like a database. The domain logic uses repositories as intermediate to talk to storage implementations.
+
+Standard implementations of this pattern often define each use case to query or write data in separate methods. The repositories used in Zitadel are more generic, they do not provide a method for each use case and therefore give more flexibility to the domain logic. This is achieved by the following types:
+
+* [database.QueryExecutor](https://github.com/zitadel/zitadel/blob/main/backend/v3/storage/database/database.go#L49): Is the abstraction of any sort of SQL connection, be it a pool, client or transaction.
+* [`QueryOpts`](https://github.com/zitadel/zitadel/blob/main/backend/v3/storage/database/query.go#L89): Allows to specify a result set. Imagine everything written after the `FROM <table_name>` in SQL.
+* [`QueryOption`](https://github.com/zitadel/zitadel/blob/main/backend/v3/storage/database/query.go#L3): The domain logic uses the implementations of `QueryOption` to set the fields of `QueryOpts`.
+* [`database.Condition`](https://github.com/zitadel/zitadel/blob/main/backend/v3/storage/database/condition.go#L7): Is used to filter result sets. It's used to build the SQL `WHERE` clauses
+* [`database.Change`](https://github.com/zitadel/zitadel/blob/main/backend/v3/storage/database/change.go#L12): describes which column is updated and how.
 
 A basic repository provides the following methods:
 
@@ -105,21 +114,103 @@ A basic repository provides the following methods:
 
 Returns exactly one object. If no or multiple objects were found based on the given criteria an error is returned.
 
+```go
+type Repository[T any] interface {
+    Get(context.Context, database.QueryExecutor, ...database.QueryOption) (*T, error)
+}
+```
+
 ### List
 
 Returns 0 or more objects. If no object was found an empty response is returned.
+
+```go
+type Repository[T any] interface {
+    List(context.Context, database.QueryExecutor, ...database.QueryOption) ([]*T, error)
+}
+```
 
 ### Create
 
 Inserts the data into the storage. The storage is responsible for data integrity and uniqueness, if these checks fail an error is thrown.
 
+It should set data which are computed by the database.
+
+```go
+type Repository[T any] interface {
+    Create(context.Context, database.QueryExecutor, *T) error
+}
+```
+
 ### Update
 
 Partially updates data on given criteria and returns the amount of datasets changed. The storage is responsible for data integrity and uniqueness, if these checks fail an error is thrown.
 
+```go
+type Repository[T any] interface {
+    Update(context.Context, database.QueryExecutor, database.Condition, ...database.Change) (int64, error)
+}
+```
+
 ### Delete
 
 Permanently deletes data on given criteria. The storage is responsible for data integrity and uniqueness, if these checks fail an error is thrown.
+
+```go
+type Repository[T any] interface {
+    Delete(context.Context, database.QueryExecutor, database.Condition) (int64, error)
+}
+```
+
+### ...Column
+
+Each column which is available on the database can be accessed through the corresponding `<FieldName>Column()`-method. It is used for building queries, for example to specify sorting of the result set. To keep the repositories clean it is abstracted in a separate interface which is inherited by the repository.
+
+```go
+type repositoryColumns interface {
+    InstanceIDColumn() database.Column
+    IDColumn() database.Column
+}
+```
+
+Additionally to the columns the primary key of the table is specified through the `PrimaryKeyColumns()`-method.
+
+```go
+type repositoryColumns interface {
+    PrimaryKeyColumns() []database.Column
+}
+```
+
+### ...Condition
+
+The repository defines which and how fields can be filtered. The domain logic MUST never define custom `database.Condition`s outside a repository interface. Depending on the use case a method can provide a set of filter operations but it does not have to if it doesn't make sense.
+To keep the repositories clean it is abstracted in a separate interface which is inherited by the repository.
+
+```go
+type repositoryConditions interface {
+    InstanceIDCondition(instanceID string) database.Condition
+    NameCondition(op database.TextOperation, name string) database.Condition
+}
+```
+
+To make Primary key lookups easier a `PrimaryKeyCondition(...)`-method allows to filter by the primary key columns. If there are multiple columns the conditions are combined using `database.And`.
+
+```go
+type repositoryConditions interface {
+    PrimaryKeyCondition(/*one parameter per column*/) database.Condition
+}
+```
+
+### Field changes
+
+The repository defines which changes are allowed and what data needed. The domain logic MUST never define custom `database.Change`s outside a repository interface.
+To keep the repositories clean it is abstracted in a separate interface which is inherited by the repository.
+
+```go
+type repositoryChanges interface {
+    SetName(name string) database.Change
+}
+```
 
 ### Special cases
 
@@ -127,7 +218,15 @@ There are cases where the methods mentioned above do not make sense. Examples ar
 
 #### Set
 
-[Creates](#create) or [updates](#update) data on given criteria.
+[Creates](#create) or overwrites the existing data by the given object. it is also known as upsert.
+
+It should set data which are computed by the database.
+
+```go
+type Repository[T any] interface {
+    Set(context.Context, database.QueryExecutor, *T) error
+}
+```
 
 #### GetInherited
 
@@ -139,7 +238,7 @@ The [OrganizationRepository](https://github.com/zitadel/zitadel/blob/clean-trans
 
 ## Event driven
 
-The event-driven pattern is used for asynchronous communication between different parts of the system. When a significant action occurs (e.g., a user should get notified), an event is published. Other parts of the system can subscribe to these events and react accordingly (e.g., by sending a notfication). This decouples components and improves scalability and resilience.
+The event-driven pattern is used for asynchronous communication between different parts of the system. When a significant action occurs (e.g., a user should get notified), an event is published. Other parts of the system can subscribe to these events and react accordingly (e.g., by sending a notification). This decouples components and improves scalability and resilience.
 
 ## Hexagonal architecture
 
@@ -167,7 +266,7 @@ This is work in progress. We do not intend to change any behavior of the origina
 
 https://refactoring.guru/design-patterns/singleton
 
-# Inheritance 
+# Inheritance
 
 Data like settings can be inherited through multiple levels in Zitadel. 
 
