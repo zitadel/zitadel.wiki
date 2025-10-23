@@ -1,3 +1,6 @@
+> [!WARNING]
+> This guide is slightly outdated and may not represent the state of the art
+
 # Migrating Logic
 Sometimes you will need to migrate endpoints that are on v2, v2beta or both. What described down below applies to the most comprehensive case, v2+v2beta migration. For the other 2 cases, you can make a v2-only development, disregarding the translation layer described below.
 
