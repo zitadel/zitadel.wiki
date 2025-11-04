@@ -16,7 +16,7 @@ Depending on hierarchical dependencies, resources would need to be defined with 
 
 ## Decision Drivers
 
-* uniquness of IDs
+* uniqueness of IDs
 * handling of primary and foreign keys
 * handling of cascade deletes
 
