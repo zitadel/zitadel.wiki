@@ -2,6 +2,43 @@ This page contains all the decision records written for Zitadel. The order of th
 
 A template is provided at the [bottom of this page](#template).
 
+# ID's are unique on instance level
+
+* Status: accepted
+* Deciders: @stebenz @adlerhurst
+* Consulted: @adlerhurst
+* Date: 2025-11-04
+* Impacts: storage layer
+
+## Context and Problem statement
+
+Depending on hierarchical dependencies, resources would need to be defined with different foreign keys, so that uniqueness of the key is guaranteed.
+
+## Decision Drivers
+
+* uniquness of IDs
+* handling of primary and foreign keys
+* handling of cascade deletes
+
+## Considered Options
+
+* Add all levels of resource dependencies to the primary key
+* Only use instance and specific resource ID as primary key
+
+## Decision Outcome
+
+Chosen option: Only use instance and specific resource ID as primary key, so that you only need the dependency and instance ID in tables for subresources, and you don't have to define foreign keys for all levels.
+
+### Positive Consequences
+
+* Compacted table definition with only dependencies foreign keys
+* Primary keys are more compacted
+* Can still be extended to uniqueness in different context
+
+### Negative Consequences
+
+* ID has to be unique on an instance level, which can result in security topics for custom IDs
+
 # Consistent sub repository definition
 
 * Status: accepted
