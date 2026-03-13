@@ -2,6 +2,413 @@ This page contains all the decision records written for Zitadel. The order of th
 
 A template is provided at the [bottom of this page](#template).
 
+# Settings & Policies Management API Design
+
+* Status: draft
+* Deciders: [TBD]
+* Consulted: [TBD]
+* Date: 2026-03-12
+* Impacts: Service-Layer
+
+## Context and Problem Statement
+
+ZITADEL needs new v2 management APIs for settings and policies that support Get/Set/Reset operations across scopes (instance, organization), with clear inheritance semantics, partial updates, and a clean separation between settings (capability config) and policies (security enforcement). See [#11596](https://github.com/zitadel/zitadel/issues/11596).
+
+The management API has three dimensions, and the combination of these dimensions is what makes the service structure non-trivial:
+
+1. **Type** — Whether the configuration is a **setting** (capability/behavior config, e.g. "enable phone login") or a **policy** (security enforcement rule, e.g. "require MFA").
+2. **Scope** — The level at which configuration is applied: **system**, **instance**, or **organization**. Higher scopes act as defaults for lower scopes, with inheritance rules varying by domain.
+3. **Domain** — A logical grouping of related configuration fields. Setting domains include Authentication/Login, Branding, Legal, Identity Providers. Policy domains include Password, MFA, Lockout.
+
+Each option below structures services, RPCs, and request messages differently across these three dimensions. This ADR decides on the **high-level service structure** — not on the individual fields or behavior of each domain, which will be defined separately.
+
+### Status Quo
+
+There are two existing v2 services that inform this decision:
+
+* **SettingsService v2** (`zitadel.settings.v2`) — Read-only for most domains (`GetLoginSettings`, `GetPasswordComplexitySettings`, `GetBrandingSettings`, etc.). Scope is passed via `RequestContext` in the request body. Write operations exist only for `SecuritySettings` and `OrganizationSettings`. No `Reset` operation.
+* **FeatureService v2** (`zitadel.feature.v2`) — Uses a `Set{Scope}Features` / `Get{Scope}Features` / `Reset{Scope}Features` triplet per scope level (system, instance, organization, user). Scope is encoded in the RPC name. All feature flags are fields on a single request message per scope, with per-field `Source` tracking in responses.
+
+## Decision Drivers
+
+* Generated client ergonomics — autocompletion, discoverability, readability of calling code
+* Maintainability — how many RPCs and proto messages we need to keep in sync
+* Consistency with existing v2 patterns (SettingsService, FeatureService)
+* Extensibility — how easy it is to add new domains or scopes later
+
+## Considered Options
+
+* **Option 1** — Scope and Domain per RPC
+* **Option 2** — Domain per RPC with RequestContext
+* **Option 3** — Unified Resource CRUD
+
+Previously considered and discarded:
+* **Option 4** (Hybrid — scope-per-RPC for writes, RequestContext for reads) — Discarded because the asymmetric naming (writes use `Set{Scope}{Domain}`, reads use `Get{Domain}` with RequestContext) adds complexity without meaningful benefit under ConnectRPC, where scope is always visible in the request body.
+* **Option 5** (Feature-Service style, scope-per-RPC, domain-per-service) — Discarded due to RPC explosion (~30+ RPCs across ~6-8 services). Option 1 achieves the same scope explicitness with only 2 services.
+* **Option 6** (Google AIP resource-name style) — Discarded due to stringly-typed resource names, no ZITADEL precedent, and poor generated client discoverability. Overengineered for a 2-level hierarchy.
+
+## Decision Outcome
+
+TBD
+
+### Positive Consequences
+
+TBD
+
+### Negative Consequences
+
+TBD
+
+## Pros and Cons of the Options
+
+### Option 1 — Scope and Domain per RPC
+
+Two services (`SettingsService` + `PolicyService`). Scope is encoded in every RPC name (`Get{Scope}{Domain}` / `Set{Scope}{Domain}` / `Reset{Scope}{Domain}`). Similar to the FeatureService pattern but without splitting into domain-per-service.
+
+<details>
+<summary>Proto example</summary>
+
+```proto
+// ConnectRPC auto-generates URLs like:
+//   POST /zitadel.settings.v2.SettingsService/GetInstanceAuthenticationSettings
+//   POST /zitadel.settings.v2.PolicyService/SetOrganizationPasswordPolicy
+
+service SettingsService {
+  // Authentication/Login Settings
+  rpc GetInstanceAuthenticationSettings(GetInstanceAuthenticationSettingsRequest)
+      returns (GetInstanceAuthenticationSettingsResponse);
+  rpc SetInstanceAuthenticationSettings(SetInstanceAuthenticationSettingsRequest)
+      returns (SetInstanceAuthenticationSettingsResponse);
+  rpc GetOrganizationAuthenticationSettings(GetOrganizationAuthenticationSettingsRequest)
+      returns (GetOrganizationAuthenticationSettingsResponse);
+  rpc SetOrganizationAuthenticationSettings(SetOrganizationAuthenticationSettingsRequest)
+      returns (SetOrganizationAuthenticationSettingsResponse);
+  rpc ResetOrganizationAuthenticationSettings(ResetOrganizationAuthenticationSettingsRequest)
+      returns (ResetOrganizationAuthenticationSettingsResponse);
+
+  // Branding Settings — same pattern
+  rpc GetInstanceBrandingSettings(...) returns (...);
+  rpc SetInstanceBrandingSettings(...) returns (...);
+  rpc GetOrganizationBrandingSettings(...) returns (...);
+  rpc SetOrganizationBrandingSettings(...) returns (...);
+  rpc ResetOrganizationBrandingSettings(...) returns (...);
+
+  // Legal, Identity Providers follow the same pattern
+  // ...
+}
+
+service PolicyService {
+  rpc GetInstancePasswordPolicy(GetInstancePasswordPolicyRequest) returns (GetInstancePasswordPolicyResponse);
+  rpc SetInstancePasswordPolicy(SetInstancePasswordPolicyRequest) returns (SetInstancePasswordPolicyResponse);
+  rpc GetOrganizationPasswordPolicy(GetOrganizationPasswordPolicyRequest) returns (GetOrganizationPasswordPolicyResponse);
+  rpc SetOrganizationPasswordPolicy(SetOrganizationPasswordPolicyRequest) returns (SetOrganizationPasswordPolicyResponse);
+  rpc ResetOrganizationPasswordPolicy(ResetOrganizationPasswordPolicyRequest) returns (ResetOrganizationPasswordPolicyResponse);
+
+  // MFA Policy, Lockout Policy follow the same pattern
+  // ...
+}
+
+// --- Example request/response messages ---
+
+message GetOrganizationPasswordPolicyRequest {
+  string organization_id = 1;
+}
+
+message GetOrganizationPasswordPolicyResponse {
+  zitadel.object.v2.Details details = 1;
+  PasswordPolicy policy = 2;
+  // Response shape (inheritance metadata) decided in separate ADR
+}
+
+message SetOrganizationPasswordPolicyRequest {
+  string organization_id = 1;
+  optional uint32 min_length = 2;
+  optional bool has_uppercase = 3;
+  optional bool has_lowercase = 4;
+  optional bool has_number = 5;
+  optional bool has_symbol = 6;
+}
+
+message ResetOrganizationPasswordPolicyRequest {
+  string organization_id = 1;
+}
+
+// Instance-level requests have no scope field (instance is implicit from auth context)
+message GetInstancePasswordPolicyRequest {}
+message SetInstancePasswordPolicyRequest {
+  optional uint32 min_length = 1;
+  optional bool has_uppercase = 2;
+  // ...
+}
+```
+
+</details>
+
+
+<details>
+<summary>Client Experience</summary>
+
+```go
+client.SetOrganizationBrandingSettings(ctx, &settingsv2.SetOrganizationBrandingSettingsRequest{
+  OrganizationId: "org-123",
+  FontColor:      &fontColor,
+})
+
+client.GetOrganizationBrandingSettings(ctx, &settingsv2.GetOrganizationBrandingSettingsRequest{
+  OrganizationId: "org-123",
+})
+```
+
+<img width="1960" height="3034" alt="127 0 0 1_62217_" src="https://github.com/user-attachments/assets/a2265b21-7fbf-4ba8-a8cd-44a4d05370f0" />
+
+</details>
+
+* Good, because scope and domain are always obvious from the method name
+* Good, because new scopes just mean new RPCs — no changes to existing ones
+* Bad, because ~35 RPCs across 2 services is a lot to maintain
+* Bad, because every domain × scope combination needs its own request/response messages
+
+### Option 2 — Domain per RPC with RequestContext
+
+Two services (`SettingsService` + `PolicyService`). Scope is determined by `RequestContext` in the request body (existing ZITADEL v2 pattern). Get/Set/Reset RPCs per domain.
+
+<details>
+<summary>Proto example</summary>
+
+```proto
+// ConnectRPC auto-generates URLs like:
+//   POST /zitadel.settings.v2.SettingsService/GetAuthenticationSettings
+//   POST /zitadel.settings.v2.SettingsService/SetAuthenticationSettings
+
+service SettingsService {
+  // Authentication/Login Settings
+  rpc GetAuthenticationSettings(GetAuthenticationSettingsRequest) returns (GetAuthenticationSettingsResponse);
+  rpc SetAuthenticationSettings(SetAuthenticationSettingsRequest) returns (SetAuthenticationSettingsResponse);
+  rpc ResetAuthenticationSettings(ResetAuthenticationSettingsRequest) returns (ResetAuthenticationSettingsResponse);
+
+  // Branding Settings
+  rpc GetBrandingSettings(GetBrandingSettingsRequest) returns (GetBrandingSettingsResponse);
+  rpc SetBrandingSettings(SetBrandingSettingsRequest) returns (SetBrandingSettingsResponse);
+  rpc ResetBrandingSettings(ResetBrandingSettingsRequest) returns (ResetBrandingSettingsResponse);
+
+  // Legal Settings, Identity Providers, etc. follow the same Get/Set/Reset pattern
+  // ...
+}
+
+service PolicyService {
+  rpc GetPasswordPolicy(GetPasswordPolicyRequest) returns (GetPasswordPolicyResponse);
+  rpc SetPasswordPolicy(SetPasswordPolicyRequest) returns (SetPasswordPolicyResponse);
+  rpc ResetPasswordPolicy(ResetPasswordPolicyRequest) returns (ResetPasswordPolicyResponse);
+
+  // MFA Policy, Lockout Policy...
+  // ...
+}
+
+// --- Example request/response messages ---
+
+message GetPasswordPolicyRequest {
+  zitadel.object.v2.RequestContext ctx = 1;
+}
+
+message GetPasswordPolicyResponse {
+  zitadel.object.v2.Details details = 1;
+  PasswordPolicy policy = 2;
+  // Response shape (inheritance metadata) decided in separate ADR
+}
+
+message SetPasswordPolicyRequest {
+  zitadel.object.v2.RequestContext ctx = 1;
+  // optional fields — only set fields are updated (partial update)
+  optional uint32 min_length = 2;
+  optional bool has_uppercase = 3;
+  optional bool has_lowercase = 4;
+  optional bool has_number = 5;
+  optional bool has_symbol = 6;
+}
+
+message SetPasswordPolicyResponse {
+  zitadel.object.v2.Details details = 1;
+}
+
+message ResetPasswordPolicyRequest {
+  // Only meaningful for org level — removes the override
+  zitadel.object.v2.RequestContext ctx = 1;
+}
+```
+
+</details>
+
+<details>
+<summary>Client Experience</summary>
+
+```go
+client.SetBrandingSettings(ctx, &settingsv2.SetBrandingSettingsRequest{
+  Ctx: &shared.RequestContext{
+    Scope: &shared.RequestContext_OrganizationId{
+      OrganizationId: "org-123",
+    },
+  },
+  FontColor: &fontColor,
+})
+
+client.GetBrandingSettings(ctx, &settingsv2.GetBrandingSettingsRequest{
+  Ctx: &shared.RequestContext{
+    Scope: &shared.RequestContext_OrganizationId{
+      OrganizationId: "org-123",
+    },
+  },
+})
+```
+
+<img width="2022" height="3308" alt="127 0 0 1_62259_" src="https://github.com/user-attachments/assets/4090b7ab-f3ef-4090-9e88-d6231a53dfb3" />
+
+</details>
+
+* Good, because it follows the existing SettingsService v2 pattern (`RequestContext`)
+* Good, because ~21 RPCs is manageable, with specific methods per domain
+* Bad, because `SetPasswordPolicy` alone doesn't tell you if you're targeting instance or org
+* Bad, because adding a new scope (e.g. application) means changing `RequestContext` and revisiting auth logic for all RPCs
+
+### Option 3 — Unified Resource CRUD
+
+Two services with generic CRUD RPCs (`GetPolicies`/`SetPolicies`/`ResetPolicies`). All domains are optional fields on a single request/response — no `oneof`, no type discriminator enums. Callers can get or set multiple domains in a single call.
+
+<details>
+<summary>Proto example</summary>
+
+```proto
+// ConnectRPC auto-generates URLs like:
+//   POST /zitadel.settings.v2.SettingsService/GetSettings
+//   POST /zitadel.settings.v2.PolicyService/SetPolicies
+
+service SettingsService {
+  rpc GetSettings(GetSettingsRequest) returns (GetSettingsResponse);
+  rpc SetSettings(SetSettingsRequest) returns (SetSettingsResponse);
+  rpc ResetSettings(ResetSettingsRequest) returns (ResetSettingsResponse);
+}
+
+service PolicyService {
+  rpc GetPolicies(GetPoliciesRequest) returns (GetPoliciesResponse);
+  rpc SetPolicies(SetPoliciesRequest) returns (SetPoliciesResponse);
+  rpc ResetPolicies(ResetPoliciesRequest) returns (ResetPoliciesResponse);
+}
+
+// --- Example request/response messages ---
+
+message GetPoliciesRequest {
+  zitadel.object.v2.RequestContext ctx = 1;
+  // Omit to get all policies; specify to filter to specific domains
+  repeated PolicyType types = 2;
+}
+
+enum PolicyType {
+  POLICY_TYPE_UNSPECIFIED = 0;
+  POLICY_TYPE_PASSWORD = 1;
+  POLICY_TYPE_MFA = 2;
+  POLICY_TYPE_LOCKOUT = 3;
+}
+
+message GetPoliciesResponse {
+  // Only populated domains are returned (based on types filter or all)
+  optional PasswordPolicy password = 1;
+  optional MFAPolicy mfa = 2;
+  optional LockoutPolicy lockout = 3;
+  // Response shape (inheritance metadata) decided in separate ADR
+}
+
+message SetPoliciesRequest {
+  zitadel.object.v2.RequestContext ctx = 1;
+  // Set one or more domains — only provided messages are updated
+  // Within each message, only provided fields are updated (partial update)
+  optional SetPasswordPolicy password = 2;
+  optional SetLockoutPolicy lockout = 3;
+  optional SetMFAPolicy mfa = 4;
+}
+
+message SetPasswordPolicy {
+  optional uint32 min_length = 1;
+  optional bool requires_uppercase = 2;
+  optional bool requires_lowercase = 3;
+  optional bool requires_number = 4;
+  optional bool requires_symbol = 5;
+}
+
+message SetPoliciesResponse {}
+
+message ResetPoliciesRequest {
+  zitadel.object.v2.RequestContext ctx = 1;
+  // Which domains to reset — removes the override at this scope
+  repeated PolicyType types = 2;
+}
+
+message ResetPoliciesResponse {}
+
+// Same pattern for GetSettingsRequest/Response, SetSettingsRequest, etc.
+```
+
+</details>
+
+<details>
+<summary>Client Experience</summary>
+
+```go
+// Set branding — all fields visible with autocompletion
+client.SetSettings(ctx, &settingsv2.SetSettingsRequest{
+  Ctx: &shared.RequestContext{
+    Scope: &shared.RequestContext_OrganizationId{
+      OrganizationId: "org-123",
+    },
+  },
+  Branding: &settingsv2.SetBrandingSettings{
+    FontColor: &fontColor,
+  },
+})
+
+// Get a single domain
+client.GetPolicies(ctx, &policyv2.GetPoliciesRequest{
+  Ctx: &shared.RequestContext{
+    Scope: &shared.RequestContext_OrganizationId{
+      OrganizationId: "org-123",
+    },
+  },
+  Types: []policyv2.PolicyType{policyv2.PolicyType_POLICY_TYPE_PASSWORD},
+})
+
+// Get all policies for an org in one call
+client.GetPolicies(ctx, &policyv2.GetPoliciesRequest{
+  Ctx: &shared.RequestContext{
+    Scope: &shared.RequestContext_OrganizationId{
+      OrganizationId: "org-123",
+    },
+  },
+  // omit Types → returns all
+})
+
+// Set password + lockout in one call
+client.SetPolicies(ctx, &policyv2.SetPoliciesRequest{
+  Ctx: &shared.RequestContext{
+    Scope: &shared.RequestContext_OrganizationId{
+      OrganizationId: "org-123",
+    },
+  },
+  Password: &policyv2.SetPasswordPolicy{MinLength: &minLen},
+  Lockout:  &policyv2.SetLockoutPolicy{MaxPasswordAttempts: &maxAttempts},
+})
+```
+
+<img width="2022" height="2282" alt="127 0 0 1_54031_" src="https://github.com/user-attachments/assets/0cb42612-fda1-41d6-a435-b24ebfc94fb5" />
+
+</details>
+
+* Good, because only ~6 RPCs total — minimal proto boilerplate
+* Good, because you can get or set multiple domains in a single call, which could replace the need for a dedicated login configuration endpoint
+* Good, because all domains are visible as optional fields — full autocompletion, no `oneof` wrappers
+* Good, because it's close to the FeatureService v2 pattern (flat fields, single Get/Set per scope)
+* Bad, because request/response messages get wider as domains are added
+* Bad, because developers call generic `SetPolicies` instead of `SetPasswordPolicy` — harder to find in docs
+
+***
+
 # ID's are unique on instance level
 
 * Status: accepted
