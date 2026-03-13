@@ -159,7 +159,7 @@ client.GetOrganizationBrandingSettings(ctx, &settingsv2.GetOrganizationBrandingS
 })
 ```
 
-<img width="1960" height="3034" alt="127 0 0 1_62217_" src="https://github.com/user-attachments/assets/a2265b21-7fbf-4ba8-a8cd-44a4d05370f0" />
+<img width="980" alt="127 0 0 1_62217_" src="https://github.com/user-attachments/assets/a2265b21-7fbf-4ba8-a8cd-44a4d05370f0" />
 
 </details>
 
@@ -260,7 +260,7 @@ client.GetBrandingSettings(ctx, &settingsv2.GetBrandingSettingsRequest{
 })
 ```
 
-<img width="2022" height="3308" alt="127 0 0 1_62259_" src="https://github.com/user-attachments/assets/4090b7ab-f3ef-4090-9e88-d6231a53dfb3" />
+<img width="1011" alt="127 0 0 1_62259_" src="https://github.com/user-attachments/assets/4090b7ab-f3ef-4090-9e88-d6231a53dfb3" />
 
 </details>
 
@@ -396,7 +396,7 @@ client.SetPolicies(ctx, &policyv2.SetPoliciesRequest{
 })
 ```
 
-<img width="2022" height="2282" alt="127 0 0 1_54031_" src="https://github.com/user-attachments/assets/0cb42612-fda1-41d6-a435-b24ebfc94fb5" />
+<img width="1011" alt="127 0 0 1_54031_" src="https://github.com/user-attachments/assets/0cb42612-fda1-41d6-a435-b24ebfc94fb5" />
 
 </details>
 
