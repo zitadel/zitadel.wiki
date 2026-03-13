@@ -4,6 +4,168 @@ A template is provided at the [bottom of this page](#template).
 
 ***
 
+# Login Configuration API Design
+
+* Status: draft
+* Deciders: [TBD]
+* Consulted: [TBD]
+* Date: 2026-03-12
+* Impacts: Service-Layer, Presentation-Layer
+
+## Context and Problem Statement
+
+The login UI (currently Next.js via ConnectRPC) needs all resolved/effective settings and policies for a given organization to render login pages. Today, login v2 makes multiple sequential gRPC calls per page to fetch individual settings (authentication, branding, password policy, lockout, MFA, legal, etc.). Each call is wrapped with Next.js data cache (`cacheLife("hours")`), but the calls are awaited sequentially — not in parallel.
+
+The question is whether to keep this approach — relying on individual calls with Next.js caching — or introduce server-side endpoints that return multiple domains in one call.
+
+## Decision Drivers
+
+* Client simplicity — how much logic does the login UI need to fetch configuration?
+* Performance — latency, bandwidth, and caching efficiency
+* SettingsService coherence — does the solution fit the service's responsibility, or is it an exception?
+
+## Considered Options
+
+* **Option A** — Individual calls with Next.js cache (status quo)
+* **Option B** — `GetEffectiveSettings` / `GetEffectivePolicies`
+
+## Decision Outcome
+
+TBD
+
+### Positive Consequences
+
+TBD
+
+### Negative Consequences
+
+TBD
+
+## Pros and Cons of the Options
+
+### Option A — Individual Calls with Next.js Cache (Status Quo)
+
+The login UI continues making individual gRPC calls to Get endpoints (e.g., `GetAuthenticationSettings`, `GetPasswordPolicy`, `GetBrandingSettings`). Each call is wrapped with Next.js data cache (`cacheLife("hours")`) to avoid redundant round-trips on subsequent page loads.
+
+<details>
+<summary>Client example</summary>
+
+```typescript
+// Current pattern: sequential awaits with Next.js data cache
+// See apps/login/src/app/(login)/password/set/page.tsx
+
+const branding = await getBrandingSettings({ serviceConfig, organization });
+
+const passwordComplexity = await getPasswordComplexitySettings({
+  serviceConfig,
+  organization: organization ?? session?.factors?.user?.organizationId,
+});
+
+const loginSettings = await getLoginSettings({
+  serviceConfig,
+  organization: organization ?? session?.factors?.user?.organizationId,
+});
+
+// Each function wraps a gRPC call with cacheLife("hours")
+// See apps/login/src/lib/zitadel.ts
+```
+
+</details>
+
+* Good, because no new API surface — reuses the management endpoints
+* Bad, because every consumer must re-implement multi-call fetching and caching
+
+### Option B — `GetEffectiveSettings` / `GetEffectivePolicies`
+
+Generic RPCs that return the resolved/merged configuration for a given scope, inspired by Google Cloud's [`getEffectivePolicy`](https://docs.cloud.google.com/resource-manager/docs/reference/orgpolicy/rest/v2/folders.policies/getEffectivePolicy) pattern. Callers can request all domains or filter to specific ones. Returns only effective values — no inheritance metadata (that's the management API's concern).
+
+The login UI would call these two RPCs (one per service) instead of 5-8 individual ones. Any other consumer that needs resolved configuration (admin preview, SDK helpers) can use the same endpoints.
+
+<details>
+<summary>Proto example</summary>
+
+```proto
+service SettingsService {
+  // ... management RPCs ...
+  rpc GetEffectiveSettings(GetEffectiveSettingsRequest)
+      returns (GetEffectiveSettingsResponse);
+}
+
+service PolicyService {
+  // ... management RPCs ...
+  rpc GetEffectivePolicies(GetEffectivePoliciesRequest)
+      returns (GetEffectivePoliciesResponse);
+}
+
+message GetEffectiveSettingsRequest {
+  // Scope to resolve for
+  oneof context {
+    string organization_id = 1;
+    string auth_request_id = 2;
+  }
+  // Omit to get all; specify to filter
+  repeated SettingsType types = 3;
+}
+
+message GetEffectiveSettingsResponse {
+  optional AuthenticationSettings authentication = 1;
+  optional BrandingSettings branding = 2;
+  optional LegalSettings legal = 3;
+  repeated IdentityProvider identity_providers = 4;
+}
+
+message GetEffectivePoliciesRequest {
+  oneof context {
+    string organization_id = 1;
+    string auth_request_id = 2;
+  }
+  repeated PolicyType types = 3;
+}
+
+message GetEffectivePoliciesResponse {
+  optional PasswordPolicy password = 1;
+  optional MFAPolicy mfa = 2;
+  optional LockoutPolicy lockout = 3;
+}
+```
+
+</details>
+
+<details>
+<summary>Client example</summary>
+
+```go
+// Login UI: 2 calls instead of 5-8
+settings, err := settingsClient.GetEffectiveSettings(ctx, &GetEffectiveSettingsRequest{
+    Context: &GetEffectiveSettingsRequest_OrganizationId{
+        OrganizationId: orgID,
+    },
+    // omit Types → returns all settings
+})
+
+policies, err := policyClient.GetEffectivePolicies(ctx, &GetEffectivePoliciesRequest{
+    Context: &GetEffectivePoliciesRequest_OrganizationId{
+        OrganizationId: orgID,
+    },
+    // or filter: Types: []PolicyType{POLICY_TYPE_PASSWORD, POLICY_TYPE_LOCKOUT}
+})
+
+// Use directly
+authSettings := settings.Authentication
+branding := settings.Branding
+passwordPolicy := policies.Password
+```
+
+</details>
+
+* Good, because it's generic and reusable — any consumer can call it, not just login
+* Good, because 2 calls instead of 5-8, with optional domain filtering
+* Bad, because it adds RPCs that overlap with management Get endpoints
+
+**Note:** If Option 3 (Unified Resource CRUD) is chosen for the [management API](#option-3--unified-resource-crud), `GetSettings`/`GetPolicies` already accept domain filters and return multiple domains — making these dedicated effective RPCs redundant.
+
+***
+
 # Settings & Policies Get Response Shape
 
 * Status: draft
