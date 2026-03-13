@@ -2,6 +2,215 @@ This page contains all the decision records written for Zitadel. The order of th
 
 A template is provided at the [bottom of this page](#template).
 
+***
+
+# Settings & Policies Get Response Shape
+
+* Status: draft
+* Deciders: [TBD]
+* Consulted: [TBD]
+* Date: 2026-03-12
+* Impacts: Service-Layer, Presentation-Layer
+
+## Context and Problem Statement
+
+When an admin retrieves a setting or policy, the response needs to convey more than just the effective values. Admins need to understand: where are these values coming from? Did I explicitly set them at this scope or are they inherited?
+
+This choice also implies **override granularity**: Option A assumes whole-resource overrides (current ZITADEL model), while Options B and C enable partial/field-level overrides.
+
+### Partial updates
+
+The [management API](./adr-settings-policies-management-api.md) supports partial overrides — an org can set individual fields without overriding the entire resource. The response shape determines whether and how the API can convey which fields were explicitly set vs inherited.
+
+## Decision Drivers
+
+* Admin clarity — can the admin UI clearly show what's inherited vs explicitly set?
+* Payload simplicity — how much extra data is added to every Get response?
+* Proto boilerplate — does it require parallel message types per domain?
+* Consistency — does it align with existing ZITADEL patterns?
+
+## Considered Options
+
+* **Option A** — Whole-resource source
+* **Option B** — Three-field pattern (effective + explicit)
+* **Option C** — Per-field source tracking
+
+## Decision Outcome
+
+TBD
+
+### Positive Consequences
+
+TBD
+
+### Negative Consequences
+
+TBD
+
+## Pros and Cons of the Options
+
+### Option A — Whole-Resource Source
+
+A single `source` field on the response indicates where the effective values came from (instance or organization). The response contains one copy of the policy/settings with the resolved values.
+
+<details>
+<summary>Proto example</summary>
+
+```proto
+message GetPasswordPolicyResponse {
+  PasswordPolicy policy = 1;
+  Source source = 2;
+}
+
+enum Source {
+  SOURCE_UNSPECIFIED = 0;
+  SOURCE_INSTANCE = 1;
+  SOURCE_ORGANIZATION = 2;
+}
+```
+
+</details>
+
+
+<details>
+<summary>Client Experience</summary>
+
+```go
+resp, err := client.GetPasswordPolicy(ctx, req)
+
+policy := resp.Policy   // resolved effective values
+source := resp.Source   // SOURCE_INSTANCE or SOURCE_ORGANIZATION
+```
+
+</details>
+
+* Good, because it's the simplest — one policy object, one metadata field
+* Good, because it matches the current SettingsService v2 pattern
+* Bad, because if an org overrides one field, you can't tell which fields are inherited vs explicit
+* Bad, because admins who want to see "what did I actually set?" must compare against the parent manually
+
+### Option B — Three-Field Pattern (effective + explicit)
+
+The response contains two copies of the policy: `effective` (the resolved values that apply) and `explicit` (what was set at this specific scope, null if nothing was overridden). Inspired by Stripe's `preference`/`value` pattern.
+
+<details>
+<summary>Proto example</summary>
+
+```proto
+message GetPasswordPolicyResponse {
+  // Effective (resolved) values — all fields populated
+  PasswordPolicy effective = 1;
+  // What was explicitly set at this scope (null if fully inherited)
+  // Uses optional fields so unset fields are distinguishable from zero values
+  optional PasswordPolicyOverride explicit = 2;
+  Source source = 3;
+}
+
+// Read model — all fields always present (merged result)
+message PasswordPolicy {
+  uint32 min_length = 1;
+  bool requires_uppercase = 2;
+  bool requires_lowercase = 3;
+  bool requires_number = 4;
+  bool requires_symbol = 5;
+}
+
+// Override model — only explicitly set fields are present
+message PasswordPolicyOverride {
+  optional uint32 min_length = 1;
+  optional bool requires_uppercase = 2;
+  optional bool requires_lowercase = 3;
+  optional bool requires_number = 4;
+  optional bool requires_symbol = 5;
+}
+```
+
+</details>
+
+
+<details>
+<summary>Client Experience</summary>
+
+```go
+resp, err := client.GetPasswordPolicy(ctx, req)
+
+effective := resp.Effective  // always present — all fields populated
+explicit := resp.Explicit    // nil if this scope inherits everything
+
+if explicit != nil {
+    // check which fields were explicitly set
+    if explicit.MinLength != nil {
+        fmt.Println("min_length explicitly set to", *explicit.MinLength)
+    }
+    if explicit.RequiresUppercase != nil {
+        fmt.Println("requires_uppercase explicitly set to", *explicit.RequiresUppercase)
+    }
+    // unset fields → inherited from parent
+} else {
+    fmt.Println("all values inherited from instance")
+}
+```
+
+</details>
+
+* Good, because the admin UI can clearly show "what applies" vs "what I set"
+* Good, because `explicit` being null means "this scope inherits everything"
+* Bad, because each domain needs two message types: a read model and an override model with `optional` fields
+* Bad, because it roughly doubles the payload when a scope has overrides
+* Bad, because no existing ZITADEL service uses this pattern
+
+### Option C — Per-Field Source Tracking
+
+Each field in the response has a corresponding `Source` value indicating whether it came from instance or organization. Requires a parallel `*Sources` message for every settings/policy message.
+
+<details>
+<summary>Proto example</summary>
+
+```proto
+message GetPasswordPolicyResponse {
+  PasswordPolicy policy = 1;
+  PasswordPolicySources sources = 2;
+}
+
+// Parallel message — one Source field per policy field
+message PasswordPolicySources {
+  Source min_length = 1;
+  Source requires_uppercase = 2;
+  Source requires_lowercase = 3;
+  Source requires_number = 4;
+  Source requires_symbol = 5;
+  Source max_age_days = 6;
+  Source expire_warn_days = 7;
+}
+```
+
+</details>
+
+
+<details>
+<summary>Client Experience</summary>
+
+```go
+resp, err := client.GetPasswordPolicy(ctx, req)
+
+policy := resp.Policy
+sources := resp.Sources
+
+fmt.Println("min_length:", policy.MinLength, "from:", sources.MinLength)
+// e.g. "min_length: 12 from: SOURCE_ORGANIZATION"
+
+fmt.Println("requires_uppercase:", policy.RequiresUppercase, "from:", sources.RequiresUppercase)
+// e.g. "requires_uppercase: true from: SOURCE_INSTANCE"
+```
+
+</details>
+
+* Good, because each field's origin is visible — most granular option
+* Good, because it follows the FeatureService v2 pattern (`FeatureFlag.source` per field)
+* Bad, because every domain needs a parallel `*Sources` message (e.g. `PasswordPolicySources`)
+* Bad, because every new field must be added in two places
+* Bad, because most consumers won't need per-field granularity
+
 # Settings & Policies Management API Design
 
 * Status: draft
