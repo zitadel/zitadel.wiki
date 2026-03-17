@@ -957,6 +957,7 @@ client.SetPolicies(ctx, &policyv2.SetPoliciesRequest{
 * Good, because it's close to the FeatureService v2 pattern (flat fields, single Get/Set per scope)
 * Bad, because request/response messages get wider as domains are added
 * Bad, because developers call generic `SetPolicies` instead of `SetPasswordPolicy` — harder to find in docs
+* Bad, because domains with different inheritance models (global vs instance→org) share one request shape — `RequestContext` doesn't fit all (some domains don't need scope, others need a required `organization_id`)
 
 ***
 
