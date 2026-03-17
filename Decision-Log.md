@@ -4,6 +4,186 @@ A template is provided at the [bottom of this page](#template).
 
 ***
 
+# Settings & Policies Reset Granularity
+
+* Status: draft
+* Deciders: [TBD]
+* Consulted: [TBD]
+* Date: 2026-03-17
+* Impacts: Service-Layer
+
+## Context and Problem Statement
+
+When an organization overrides individual fields of a setting or policy (e.g., only the logo in Branding), admins need a way to reset specific fields back to inherited values without resetting the entire domain. The Reset operation should support both per-domain reset (reset all of Branding) and per-field reset (reset just the logo).
+
+## Decision Drivers
+
+* Consistent interface for both per-domain and per-field reset
+* Type safety and autocompletion in generated clients
+
+## Considered Options
+
+* **Option A** — Field enum on Reset request
+* **Option B** — FieldMask on Reset request
+* **Option C** — Three-state Set (wrapper types, no separate Reset)
+
+## Decision Outcome
+
+TBD
+
+### Positive Consequences
+
+TBD
+
+### Negative Consequences
+
+TBD
+
+## Pros and Cons of the Options
+
+### Option A — Field Enum on Reset Request
+
+A per-domain enum lists the resettable fields. The Reset request takes a `repeated` list of these values. Empty list = reset whole domain, populated list = reset specific fields.
+
+<details>
+<summary>Proto example</summary>
+
+```proto
+enum PasswordPolicyField {
+  PASSWORD_POLICY_FIELD_UNSPECIFIED = 0;
+  PASSWORD_POLICY_FIELD_MIN_LENGTH = 1;
+  PASSWORD_POLICY_FIELD_REQUIRES_UPPERCASE = 2;
+  PASSWORD_POLICY_FIELD_REQUIRES_LOWERCASE = 3;
+  PASSWORD_POLICY_FIELD_REQUIRES_NUMBER = 4;
+  PASSWORD_POLICY_FIELD_REQUIRES_SYMBOL = 5;
+}
+
+message ResetPasswordPolicyRequest {
+  RequestContext ctx = 1;
+  // Empty = reset entire domain; populated = reset specific fields
+  repeated PasswordPolicyField fields = 2;
+}
+```
+
+</details>
+
+<details>
+<summary>Client example</summary>
+
+```go
+// Reset just min_length back to inherited
+client.ResetPasswordPolicy(ctx, &ResetPasswordPolicyRequest{
+  Ctx:    reqCtx,
+  Fields: []PasswordPolicyField{
+    PasswordPolicyField_PASSWORD_POLICY_FIELD_MIN_LENGTH,
+  },
+})
+
+// Reset entire domain
+client.ResetPasswordPolicy(ctx, &ResetPasswordPolicyRequest{
+  Ctx: reqCtx,
+  // empty Fields = reset all
+})
+```
+
+</details>
+
+* Good, because one operation handles both per-domain and per-field reset
+* Good, because type-safe — autocompletion and compile-time validation
+* Bad, because each domain needs its own field enum
+
+### Option B — FieldMask on Reset Request
+
+Uses `google.protobuf.FieldMask` to specify which fields to reset. Empty mask = reset whole domain.
+
+<details>
+<summary>Proto example</summary>
+
+```proto
+import "google/protobuf/field_mask.proto";
+
+message ResetPasswordPolicyRequest {
+  RequestContext ctx = 1;
+  // Empty = reset entire domain; populated = reset specific fields
+  google.protobuf.FieldMask field_mask = 2;
+}
+```
+
+</details>
+
+<details>
+<summary>Client example</summary>
+
+```go
+// Reset just min_length back to inherited
+client.ResetPasswordPolicy(ctx, &ResetPasswordPolicyRequest{
+  Ctx: reqCtx,
+  FieldMask: &fieldmaskpb.FieldMask{
+    Paths: []string{"min_length"},
+  },
+})
+
+// Reset entire domain
+client.ResetPasswordPolicy(ctx, &ResetPasswordPolicyRequest{
+  Ctx: reqCtx,
+  // empty FieldMask = reset all
+})
+```
+
+</details>
+
+* Good, because it's a standard proto pattern (Google AIP)
+* Good, because no extra enums per domain
+* Bad, because field names are strings — no autocompletion, easy to typo
+
+### Option C — Three-State Set (No Separate Reset)
+
+Uses proto wrapper types (`google.protobuf.UInt32Value`, etc.) so each field can be absent (don't touch), null (reset to inherited), or a value (update). Eliminates the Reset RPC entirely.
+
+<details>
+<summary>Proto example</summary>
+
+```proto
+message SetPasswordPolicyRequest {
+  RequestContext ctx = 1;
+  // absent = don't touch, null = reset to inherited, value = update
+  google.protobuf.UInt32Value min_length = 2;
+  google.protobuf.BoolValue requires_uppercase = 3;
+  // ...
+}
+```
+
+</details>
+
+<details>
+<summary>Client example</summary>
+
+```go
+// Reset min_length to inherited by setting wrapper to nil
+client.SetPasswordPolicy(ctx, &SetPasswordPolicyRequest{
+  Ctx:       reqCtx,
+  MinLength: nil, // nil wrapper = reset to inherited
+})
+
+// Update min_length normally
+minLen := wrapperspb.UInt32(12)
+client.SetPasswordPolicy(ctx, &SetPasswordPolicyRequest{
+  Ctx:       reqCtx,
+  MinLength: minLen, // non-nil wrapper = update
+})
+
+// Note: absent field (not in request) = don't touch
+// nil wrapper = reset to inherited
+// wrapper with value = update
+```
+
+</details>
+
+* Good, because Set and Reset are one operation — fewer RPCs
+* Bad, because the "null = reset" convention is implicit and easy to misuse
+
+***
+
 # Login Configuration API Design
 
 * Status: draft
