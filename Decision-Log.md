@@ -64,7 +64,7 @@ Instead of calling the APIs the events are created manually in the tests and pus
 
 ### Test reducers without eventstore
 
-Instead of calling the APIs and push events via the eventstore framework the reducer gets called with the manually created events. Verification happens immediately after calling the reducer. During a spike this option was evaluated in [PR #11430](https://github.com/zitadel/zitadel/pull/11430).
+Instead of calling the APIs and push events via the eventstore framework the reducer gets called with the manually created events. Verification happens immediately after calling the reducer. During a spike this option was evaluated in [PR #11718](https://github.com/zitadel/zitadel/pull/11718).
 
 * Good, because test survive API removal
 * Good, because development velocity gets higher
