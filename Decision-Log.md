@@ -4,6 +4,131 @@ A template is provided at the [bottom of this page](#template).
 
 ***
 
+# Simplify migration tests of relational tables
+
+* Status: accepted
+* Deciders: @adlerhurst, @IAM-marco
+* Consulted: @muhlemmer
+* Date: 2026-03-18
+* Impacts: service, storage
+
+## Context and Problem statement
+
+To properly verify the correct behavior during migration from event sourced to the relational architecture an early solution was to call the api and make sure the events created were projected correctly.
+
+Adding tests made the development lifecycle slow and hinders removal of deprecated APIs. See [issue #11430](https://github.com/zitadel/zitadel/issues/11430) for more details. Additionally tests started getting more and more flaky.
+
+## Decision Drivers
+
+* Time writing tests consumes
+* Potential test coverage
+
+## Considered Options
+
+* Keep as is
+* Run tests with integration of eventstore
+* Test reducers without eventstore
+
+## Decision Outcome
+
+Chosen option: "Test reducers without eventstore", because the time writing tests decreases heavily while keeping a high test coverage.
+
+### Positive Consequences
+
+* time writing tests decreases
+* keep high test coverage
+
+### Negative Consequences
+
+* potentially miss events
+
+## Pros and Cons of the Options
+
+### Keep as is
+
+Write integration tests which call the API and wait until the events get reduced into the relational tables for verification.
+
+* Good, because no rewrite of existing tests needed
+* Bad, because gets impossible as soon as old APIs get removed
+* Bad, because development velocity is low
+* Bad, because tests are flaky already
+
+### Run tests with integration of eventstore
+
+Instead of calling the APIs the events are created manually in the tests and pushed via the eventstore framework. Then the test waits until the events get reduced into the relational tables for verification.
+
+* Good, because tests survive API removal
+* Good, because development velocity gets higher
+* Bad, because needs a strategy to rewrite the existing tests
+* Bad, because tests can still be flaky
+
+### Test reducers without eventstore
+
+Instead of calling the APIs and push events via the eventstore framework the reducer gets called with the manually created events. Verification happens immediately after calling the reducer
+
+* Good, because test survive API removal
+* Good, because development velocity gets higher
+* Good, because test flakiness doesn't happen
+* Bad, because rewrite of existing tests needed
+
+***
+
+# Add all columns to repository definitions
+
+* Status: accepted
+* Deciders: @adlerhurst, @IAM-marco
+* Consulted: @livio-a
+* Date: 2026-03-18
+* Impacts: service, storage
+
+## Context and Problem statement
+
+Currently definitions of repositories slightly differ. There are repository interfaces which define all columns of the table regardless if they are needed or not in the domain logic and others which only define the ones needed.
+
+To maintain high code quality standards it should be clarified which approach we focus.
+
+## Decision Drivers
+
+* code quality
+* potential of later adjustments
+
+## Considered Options
+
+* define all columns
+* define the necessary columns only
+
+## Decision Outcome
+
+Chosen option: "define all columns", because it keeps the code quality at a high level and has the lowest potential of later adjustments.
+
+### Positive Consequences
+
+* High code quality
+* Low potential of later adjustments
+
+### Negative Consequences
+
+* Requires adding the missing columns
+
+## Pros and Cons of the Options
+
+### define all columns
+
+All columns are added to the repository no matter if they are used by the domain logic or not.
+
+* Good, because documentation in code
+* Bad, takes some additional time to fix the missing ones
+
+### define the necessary columns only
+
+Only the columns necessary for domain logic are added to the repository interface
+
+* Good, because code changes are easier, only removes no additions
+* Bad, still takes some additional time to fix the missing ones
+* Bad, if a column gets used later it must be added later
+
+***
+
 # Settings & Policies Reset Granularity
 
 * Status: draft
