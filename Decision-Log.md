@@ -4,6 +4,287 @@ A template is provided at the [bottom of this page](#template).
 
 ***
 
+# Settings & Policies Scope Context
+
+* Status: draft
+* Deciders: [TBD]
+* Consulted: [TBD]
+* Date: 2026-03-18
+* Impacts: Service-Layer
+
+## Context and Problem Statement
+
+The current `RequestContext` ([`zitadel.object.v2.RequestContext`](../proto/zitadel/object/v2/object.proto)) supports two scopes via a `oneof`:
+
+```proto
+message RequestContext {
+  oneof resource_owner {
+    string org_id = 1;
+    bool instance = 2;
+  }
+}
+```
+
+This works for **Instance → Organization** inheritance. However, not all settings follow this pattern. Some may inherit **Instance → Application**, be **Global**, or be **Org-only**. The question is how to express the target scope when different domains have different inheritance chains.
+
+## Decision Drivers
+
+* Can the scope model express different inheritance chains per domain?
+* Is the scope selection type-safe and self-documenting?
+* How easy is it for clients to construct requests?
+* How does it affect the shared `RequestContext` type used across v2 services?
+
+## Considered Options
+
+* **Option A** — Extend RequestContext oneOf
+* **Option B** — Typed context objects per inheritance model
+* **Option C** — Flat optional IDs
+* **Option D** — Scope enum + resource ID
+* **Option E** — Inline scope fields per domain
+
+## Decision Outcome
+
+TBD
+
+### Positive Consequences
+
+TBD
+
+### Negative Consequences
+
+TBD
+
+## Pros and Cons of the Options
+
+### Option A — Extend RequestContext OneOf
+
+Add new scopes (`app_id`, `project_id`) to the existing `RequestContext` oneOf. Adding fields to a oneOf is not a breaking change — existing clients ignore unknown fields.
+
+<details>
+<summary>Proto example</summary>
+
+```proto
+message RequestContext {
+  oneof scope {
+    bool instance = 1;
+    string org_id = 2;
+    string app_id = 3;
+    string project_id = 4;
+  }
+}
+
+message SetBrandingSettingsRequest {
+  RequestContext ctx = 1;   // app_id would be invalid here — runtime error
+  optional string logo_url = 2;
+}
+```
+
+</details>
+
+<details>
+<summary>Client example</summary>
+
+```go
+client.SetBrandingSettings(ctx, &SetBrandingSettingsRequest{
+    Ctx: &RequestContext{Scope: &RequestContext_OrgId{OrgId: "org-123"}},
+    LogoUrl: proto.String("https://example.com/logo.png"),
+})
+```
+
+</details>
+
+* Good, because one shared type — familiar to existing v2 consumers
+* Bad, because invalid scopes (e.g., `app_id` on Branding) only caught at runtime
+
+### Option B — Typed Context Objects per Inheritance Model
+
+Separate context messages per inheritance model. Each domain picks the one that fits.
+
+<details>
+<summary>Proto example</summary>
+
+```proto
+message InstanceOrgContext {
+  oneof scope {
+    bool instance = 1;
+    string org_id = 2;
+  }
+}
+
+message InstanceAppContext {
+  oneof scope {
+    bool instance = 1;
+    string app_id = 2;
+  }
+}
+
+message SetBrandingSettingsRequest {
+  InstanceOrgContext ctx = 1;
+  optional string logo_url = 2;
+}
+```
+
+</details>
+
+<details>
+<summary>Client example</summary>
+
+```go
+client.SetBrandingSettings(ctx, &SetBrandingSettingsRequest{
+    Ctx: &InstanceOrgContext{Scope: &InstanceOrgContext_OrgId{OrgId: "org-123"}},
+    LogoUrl: proto.String("https://example.com/logo.png"),
+})
+```
+
+</details>
+
+* Good, because compile-time safety — each domain only accepts valid scopes
+* Good, because self-documenting — the context type tells you the inheritance model
+* Bad, because multiple context types to learn and maintain
+* Bad, because breaks from the existing `RequestContext` pattern
+
+### Option C — Flat Optional IDs
+
+All scope IDs are optional fields. The caller passes whatever they have, the server resolves.
+
+<details>
+<summary>Proto example</summary>
+
+```proto
+message ScopeContext {
+  optional string org_id = 1;
+  optional string app_id = 2;
+  optional string project_id = 3;
+}
+
+message SetBrandingSettingsRequest {
+  ScopeContext ctx = 1;
+  optional string logo_url = 2;
+}
+```
+
+</details>
+
+<details>
+<summary>Client example</summary>
+
+```go
+// Ambiguous: which scope is this targeting?
+client.SetBrandingSettings(ctx, &SetBrandingSettingsRequest{
+    Ctx: &ScopeContext{
+        OrgId: proto.String("org-123"),
+        AppId: proto.String("app-456"),
+    },
+})
+```
+
+</details>
+
+* Good, because flexible — works well for read/effective queries
+* Bad, because ambiguous for writes — passing both org_id and app_id doesn't tell you which level you're targeting
+
+### Option D — Scope Enum + Resource ID
+
+A scope enum paired with a string resource ID.
+
+<details>
+<summary>Proto example</summary>
+
+```proto
+enum Scope {
+  SCOPE_UNSPECIFIED = 0;
+  SCOPE_INSTANCE = 1;
+  SCOPE_ORGANIZATION = 2;
+  SCOPE_APPLICATION = 3;
+}
+
+message ScopeContext {
+  Scope scope = 1;
+  string resource_id = 2;
+}
+
+message SetBrandingSettingsRequest {
+  ScopeContext ctx = 1;
+  optional string logo_url = 2;
+}
+```
+
+</details>
+
+<details>
+<summary>Client example</summary>
+
+```go
+client.SetBrandingSettings(ctx, &SetBrandingSettingsRequest{
+    Ctx: &ScopeContext{Scope: Scope_SCOPE_ORGANIZATION, ResourceId: "org-123"},
+    LogoUrl: proto.String("https://example.com/logo.png"),
+})
+```
+
+</details>
+
+* Good, because extensible — new scopes are just enum values
+* Bad, because `resource_id` is stringly-typed — no distinction between org and app IDs
+* Bad, because no compile-time check that the scope is valid for the domain
+
+### Option E — Inline Scope Fields per Domain
+
+No shared context. Each domain defines its own scope fields directly in the request message.
+
+<details>
+<summary>Proto example</summary>
+
+```proto
+message SetBrandingSettingsRequest {
+  optional string organization_id = 1;   // absent = instance
+  optional string logo_url = 2;
+}
+
+message SetSomeAppSettingRequest {
+  optional string application_id = 1;    // absent = instance
+  optional string redirect_uri = 2;
+}
+
+message SetSecuritySettingsRequest {      // global — no scope field
+  optional string allowed_origins = 1;
+}
+```
+
+</details>
+
+<details>
+<summary>Client example</summary>
+
+```go
+client.SetBrandingSettings(ctx, &SetBrandingSettingsRequest{
+    OrganizationId: proto.String("org-123"),
+    LogoUrl: proto.String("https://example.com/logo.png"),
+})
+```
+
+</details>
+
+* Good, because compile-time safety — each domain only exposes valid scopes
+* Good, because simplest client code — no wrappers
+* Bad, because no reusable shared pattern
+* Bad, because doesn't scale to 3+ level hierarchies (two optional IDs become ambiguous)
+
+## Note on GetEffective APIs
+
+This decision applies to **management APIs** (Get/Set/Reset) where the caller targets a specific level.
+
+`GetEffectiveSettings` / `GetEffectivePolicies` work differently — the caller passes whatever context they have (org ID, app ID, etc.) and the server resolves the effective value for each domain based on that domain's inheritance model. Flat optional IDs are the natural fit here regardless of which option is chosen for management APIs:
+
+```proto
+message GetEffectiveSettingsRequest {
+  optional string organization_id = 1;
+  optional string application_id = 2;
+  repeated SettingsType types = 3;
+}
+```
+
+***
+
 # Simplify migration tests of relational tables
 
 * Status: accepted
