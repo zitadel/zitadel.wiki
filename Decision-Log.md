@@ -4,7 +4,7 @@ A template is provided at the [bottom of this page](#template).
 
 ***
 
-# Error handling and API representation
+# Error handling and API error representation
 
 * Status: accepted
 * Deciders: @livio-a
