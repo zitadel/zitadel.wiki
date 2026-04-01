@@ -4,6 +4,152 @@ A template is provided at the [bottom of this page](#template).
 
 ***
 
+# Error handling and API representation
+
+* Status: accepted
+* Deciders: @livio-a
+* Consulted: @vitorbari, @adluerhurst, @peitnermax
+* Date: 2026-04-01
+* Impacts: API (prev. service layer), internal (prev. presentation layer) and external clients
+
+## Context and Problem Statement
+ZITADEL currently lacks a stable, machine-readable error catalog. Clients rely on generated IDs and translated strings, which prevents programmatic reactions to specific states (e.g., "User Locked" vs. "Password Expired"). As we refactor the domain logic for v3, we require a system that is self-documenting, protocol-agnostic, and secure.
+See also:
+- https://github.com/zitadel/zitadel/issues/6305
+- https://github.com/zitadel/zitadel/issues/11841
+- https://github.com/zitadel/zitadel/issues/8608
+- https://github.com/zitadel/zitadel/issues/1641
+- https://github.com/zitadel/zitadel/issues/4393
+- https://github.com/zitadel/zitadel/issues/5797
+
+## Decision Drivers
+* **Domain Isolation:** Business logic must remain "Pure Go" and agnostic of gRPC/Connect/Protobuf types.
+* **Action-Oriented Granularity:** Unique error codes should reflect different logic failure cases and only be created if a client must take a different programmatic action. 
+* **Developer Experience (DX):** Slugs must be human-readable and easy to filter in logs.
+* **Client Sovereignty:** The backend provides the "Fact" (Slug); the client owns the translation/UI.
+
+## Research and Comparisons
+Before selecting the slug-based approach, we compared several industry-standard error patterns: 
+
+| Pattern                              | Example                                                      | Reference                                                    | Pros                                                     | Cons                                                        |
+|--------------------------------------|--------------------------------------------------------------|--------------------------------------------------------------|----------------------------------------------------------|-------------------------------------------------------------|
+| **Alphanumeric Codes**               | `23505`                                                      | [PostgreSQL Error Codes](https://www.postgresql.org/docs/current/errcodes-appendix.html)<br>[Twilio Error Directory](https://www.twilio.com/docs/api/errors) | Extremely compact; stable; can be categorized            | Requires external documentation; zero context.              |
+| **RFC 7807**                         | `{"type": "/..."}`                                           | [RFC 7807: Problem Details](https://datatracker.ietf.org/doc/html/rfc7807) | Standardized REST format; provides documentation URIs.   | Verbose; awkward mapping to gRPC/Connect.                   |
+| **Flat Slugs**                       | `invalid_client`                                             | [OAuth2](https://datatracker.ietf.org/doc/html/rfc6749#section-5.2) / [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html#AuthError) | Human-readable; industry standard for Auth.              | Can lead to collisions as the API surface grows.            |
+| **Namespaced Slugs**                 |  `auth/user-not-found` `user.not_found`                                             | [Firebase Admin  API](https://firebase.google.com/docs/auth/admin/errors) | Context-aware; easy to filter in logs; self-documenting. | Requires naming governance.                                 |
+| **Hierarchical /Multi fields slugs** | Auth.User.Locked<br><br>code: badRequest<br>innererror: {code: badRequestUncategorized}<br><br>code: invalid_number<br>type: card_error<br> | [Microsoft Graph API](https://learn.microsoft.com/en-us/graph/workbook-error-codes)<br><br>[Stripe Error Codes](https://docs.stripe.com/error-codes) <br><br>[Sentry](https://develop.sentry.dev/backend/issue-platform/) | High backward compatibility; deep technical detail       | too rigid and deep<br><br>might require checking two fields |
+
+## Decision Outcome
+While some providers (Stripe, Microsoft) use single-word codes, they typically rely on nested JSON objects or "Error Types" to provide context. To remain protocol-agnostic (gRPC/Connect) and log-friendly, ZITADEL V3 flattens this context into the slug itself (resource.state). This ensures that the error is self-contained and requires no "digging" through metadata to understand the core failure.
+### Positive Consequences
+* **Clean Domain:** Business logic remains 100% transport-agnostic.
+  * No Protobuf dependencies in business logic.
+  * Centralized mapping logic in a single interceptor.
+  * Decouples the domain logic and API from the UI's language requirements.
+* **Type-Safe Metadata:** Use of Go structs for details prevents "magic string" metadata in the backend.
+* **Automated Discovery:** Slugs can be extracted via static analysis to generate a public Error Catalog.
+
+### Negative Consequences
+* **Translation Responsibility:** Shifting to slugs requires clients (e.g., Login UI, Console) to manage their own translation maps.
+* **Slug Governance:** Requires strict CI enforcement to prevent slug collisions. A slug must only be defined once to represent the unique meaning. (It can be used across different domain functions as long as the meaning stays the same)
+
+### Naming and Terminology
+To ensure consistency the following definitions and format will be introduced for errors on the API, the following definitions are enforced for errors:
+* **Status Code (gRPC/Connect):** The high-level classification (e.g., `InvalidArgument`, `NotFound`). Used by transport layers for generic retry/fail logic. 
+* **Slug (The ID):** The stable, two-part string (e.g., `user.not_found`). This is the **primary key** for the API error. It is stored in the `zerrors.ID` field and mapped into the error details (see below). 
+  * **Part 1 (Resource):** The entity being acted upon (e.g., user, member, password, session).
+  * **Part 2 (State):** The logic failure (e.g., not_found, locked, invalid, policy_violation).
+* **Message:** The developer-facing English description. It is **not** for programmatic logic, but serves as a human-readable reference. Clients are encouraged **not** to present this to their end-users, but rather use their own translation logic based on the slug.
+* **Details:** Structured, machine-readable facts (e.g., field name, resource ID, `violation: "already_used"`) provided via a custom type, which includes the slug.
+
+**Example**
+Below is an example on how this would look like for connectRPC/grpc clients (json representation for display purposes) as well as the same example for a REST client (using the connectRPC server):
+```json
+{
+  "code": 6,
+  "message": "the username is already taken (user.already_exists)",
+  "details": [ 
+    {
+      "@type": "type.googleapis.com/zitadel.v2.ErrorDetail",
+      "slug": "user.already_exists",
+      "message": "the username is already taken",
+      "details": {
+        "fields": {
+          "username": { "string_value": "test" }
+        }
+      }
+    }
+  ]
+}
+```
+
+```json
+{
+  "code": "already_exists",
+  "message": "the username is already taken (user.already_exists)",
+  "details": [
+    {
+      "type": "zitadel.v2.ErrorDetail",
+      "value": "ChN1c2VyLmFscmVhZHlfZXhpc3RzEh10aGUgdXNlcm5hbWUgaXMgYWxyZWFkeSB0YWtlbhoUChIKCHVzZXJuYW1lEgYaBHRlc3Q",
+      "debug": {
+        "slug": "user.already_exists",
+        "message": "the username is already taken",
+        "details": {
+          "username": "test"
+        }
+      }
+    }
+  ]
+}
+```
+
+This allows clients to read the details and access the slug and possible details:
+```go 
+st := status.Convert(err)
+for _, detail := range st.Details() {
+    if t, ok := detail.(*zitadelv2.ErrorDetail); ok {
+        fmt.Println(t.Slug) // "user.already_exists"
+    }
+}
+```
+
+```js
+if (err instanceof ConnectError) {
+  const detail = err.findDetail(ErrorDetail);
+  console.log(detail.slug); // "user.already_exists"
+}
+``` 
+
+### Expilcit vs Opaque
+The granularity of the slug is determined not only by the action to be taken by the caller, but also are influenced by the security context of the endpoint and the intended caller. The slug must be as explicit as possible / needed (`user.locked`, `user.inactive`, `code.invalid`, `code.expired)`, but in case it would leak sensitive information directly accessible to an unprivileged caller, it must remain hidden and an opaque slug (`user.invalid`, `code.invalid`) must be returned to prevent account enumeration or metadata leakage.
+
+### Short overview of possible slugs
+| **Category**    | **Resource** | **Slugs**                                                    |
+|-----------------|--------------|--------------------------------------------------------------|
+| **Identity**    | user         | user.not_found, user.locked, user.inactive, user.initial, user.invalid |
+| **Credentials** | password     | password.invalid, password.invalid_current, password.policy_violation |
+| **Security**    | code, mfa    | code.invalid, mfa.required, mfa.invalid                      |
+| **Session**     | session      | session.not_found, session.invalid_token, session.limit_exceeded |
+| **Permissions** | **auth**     | auth.permission_denied                                       |
+
+## Implementation Plan
+
+### Immediate actions
+1. **zerrors Update:** Extend `zerrors.Error` with `Slug Slug` and `Details []interface{}`.
+2. **Domain Constants:** Define slugs as typed constants in the v3 domain packages.
+3. **Smart Interceptor:** Implement a ConnectRPC/gRPC interceptor that:
+   * Maps the `Slug` to `ErrorDetails` message (new v2 version).
+   * Transpiles Go detail structs into the `ErrorDetails` as well.
+4. **API Documentation:** Add / Update endpoints with possible errors / slugs and their description.
+5. **Client Guidance:** Update frontend documentation to provide a recommended "Lookup & Fallback" pattern for consuming slugs.
+
+### Future:
+1. **Governance:** Add a CI test to verify slug uniqueness across all Go packages.
+2. **AI Integration:** Utilize GitHub Copilot to assist in the bulk migration of legacy `zerrors` IDs to namespaced slugs.
+3. **Error Catalog:** Generate an error catalog based on slugs and provide additional information and guidance on specific errors.
+
+***
+
 # Settings & Policies Scope Context
 
 * Status: draft
