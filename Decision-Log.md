@@ -150,287 +150,6 @@ The granularity of the slug is determined not only by the action to be taken by 
 
 ***
 
-# Settings & Policies Scope Context
-
-* Status: draft
-* Deciders: [TBD]
-* Consulted: [TBD]
-* Date: 2026-03-18
-* Impacts: Service-Layer
-
-## Context and Problem Statement
-
-The current `RequestContext` ([`zitadel.object.v2.RequestContext`](../proto/zitadel/object/v2/object.proto)) supports two scopes via a `oneof`:
-
-```proto
-message RequestContext {
-  oneof resource_owner {
-    string org_id = 1;
-    bool instance = 2;
-  }
-}
-```
-
-This works for **Instance → Organization** inheritance. However, not all settings follow this pattern. Some may inherit **Instance → Application**, be **Global**, or be **Org-only**. The question is how to express the target scope when different domains have different inheritance chains.
-
-## Decision Drivers
-
-* Can the scope model express different inheritance chains per domain?
-* Is the scope selection type-safe and self-documenting?
-* How easy is it for clients to construct requests?
-* How does it affect the shared `RequestContext` type used across v2 services?
-
-## Considered Options
-
-* **Option A** — Extend RequestContext oneOf
-* **Option B** — Typed context objects per inheritance model
-* **Option C** — Flat optional IDs
-* **Option D** — Scope enum + resource ID
-* **Option E** — Inline scope fields per domain
-
-## Decision Outcome
-
-TBD
-
-### Positive Consequences
-
-TBD
-
-### Negative Consequences
-
-TBD
-
-## Pros and Cons of the Options
-
-### Option A — Extend RequestContext OneOf
-
-Add new scopes (`app_id`, `project_id`) to the existing `RequestContext` oneOf. Adding fields to a oneOf is not a breaking change — existing clients ignore unknown fields.
-
-<details>
-<summary>Proto example</summary>
-
-```proto
-message RequestContext {
-  oneof scope {
-    bool instance = 1;
-    string org_id = 2;
-    string app_id = 3;
-    string project_id = 4;
-  }
-}
-
-message SetBrandingSettingsRequest {
-  RequestContext ctx = 1;   // app_id would be invalid here — runtime error
-  optional string logo_url = 2;
-}
-```
-
-</details>
-
-<details>
-<summary>Client example</summary>
-
-```go
-client.SetBrandingSettings(ctx, &SetBrandingSettingsRequest{
-    Ctx: &RequestContext{Scope: &RequestContext_OrgId{OrgId: "org-123"}},
-    LogoUrl: proto.String("https://example.com/logo.png"),
-})
-```
-
-</details>
-
-* Good, because one shared type — familiar to existing v2 consumers
-* Bad, because invalid scopes (e.g., `app_id` on Branding) only caught at runtime
-
-### Option B — Typed Context Objects per Inheritance Model
-
-Separate context messages per inheritance model. Each domain picks the one that fits.
-
-<details>
-<summary>Proto example</summary>
-
-```proto
-message InstanceOrgContext {
-  oneof scope {
-    bool instance = 1;
-    string org_id = 2;
-  }
-}
-
-message InstanceAppContext {
-  oneof scope {
-    bool instance = 1;
-    string app_id = 2;
-  }
-}
-
-message SetBrandingSettingsRequest {
-  InstanceOrgContext ctx = 1;
-  optional string logo_url = 2;
-}
-```
-
-</details>
-
-<details>
-<summary>Client example</summary>
-
-```go
-client.SetBrandingSettings(ctx, &SetBrandingSettingsRequest{
-    Ctx: &InstanceOrgContext{Scope: &InstanceOrgContext_OrgId{OrgId: "org-123"}},
-    LogoUrl: proto.String("https://example.com/logo.png"),
-})
-```
-
-</details>
-
-* Good, because compile-time safety — each domain only accepts valid scopes
-* Good, because self-documenting — the context type tells you the inheritance model
-* Bad, because multiple context types to learn and maintain
-* Bad, because breaks from the existing `RequestContext` pattern
-
-### Option C — Flat Optional IDs
-
-All scope IDs are optional fields. The caller passes whatever they have, the server resolves.
-
-<details>
-<summary>Proto example</summary>
-
-```proto
-message ScopeContext {
-  optional string org_id = 1;
-  optional string app_id = 2;
-  optional string project_id = 3;
-}
-
-message SetBrandingSettingsRequest {
-  ScopeContext ctx = 1;
-  optional string logo_url = 2;
-}
-```
-
-</details>
-
-<details>
-<summary>Client example</summary>
-
-```go
-// Ambiguous: which scope is this targeting?
-client.SetBrandingSettings(ctx, &SetBrandingSettingsRequest{
-    Ctx: &ScopeContext{
-        OrgId: proto.String("org-123"),
-        AppId: proto.String("app-456"),
-    },
-})
-```
-
-</details>
-
-* Good, because flexible — works well for read/effective queries
-* Bad, because ambiguous for writes — passing both org_id and app_id doesn't tell you which level you're targeting
-
-### Option D — Scope Enum + Resource ID
-
-A scope enum paired with a string resource ID.
-
-<details>
-<summary>Proto example</summary>
-
-```proto
-enum Scope {
-  SCOPE_UNSPECIFIED = 0;
-  SCOPE_INSTANCE = 1;
-  SCOPE_ORGANIZATION = 2;
-  SCOPE_APPLICATION = 3;
-}
-
-message ScopeContext {
-  Scope scope = 1;
-  string resource_id = 2;
-}
-
-message SetBrandingSettingsRequest {
-  ScopeContext ctx = 1;
-  optional string logo_url = 2;
-}
-```
-
-</details>
-
-<details>
-<summary>Client example</summary>
-
-```go
-client.SetBrandingSettings(ctx, &SetBrandingSettingsRequest{
-    Ctx: &ScopeContext{Scope: Scope_SCOPE_ORGANIZATION, ResourceId: "org-123"},
-    LogoUrl: proto.String("https://example.com/logo.png"),
-})
-```
-
-</details>
-
-* Good, because extensible — new scopes are just enum values
-* Bad, because `resource_id` is stringly-typed — no distinction between org and app IDs
-* Bad, because no compile-time check that the scope is valid for the domain
-
-### Option E — Inline Scope Fields per Domain
-
-No shared context. Each domain defines its own scope fields directly in the request message.
-
-<details>
-<summary>Proto example</summary>
-
-```proto
-message SetBrandingSettingsRequest {
-  optional string organization_id = 1;   // absent = instance
-  optional string logo_url = 2;
-}
-
-message SetSomeAppSettingRequest {
-  optional string application_id = 1;    // absent = instance
-  optional string redirect_uri = 2;
-}
-
-message SetSecuritySettingsRequest {      // global — no scope field
-  optional string allowed_origins = 1;
-}
-```
-
-</details>
-
-<details>
-<summary>Client example</summary>
-
-```go
-client.SetBrandingSettings(ctx, &SetBrandingSettingsRequest{
-    OrganizationId: proto.String("org-123"),
-    LogoUrl: proto.String("https://example.com/logo.png"),
-})
-```
-
-</details>
-
-* Good, because compile-time safety — each domain only exposes valid scopes
-* Good, because simplest client code — no wrappers
-* Bad, because no reusable shared pattern
-* Bad, because doesn't scale to 3+ level hierarchies (two optional IDs become ambiguous)
-
-## Note on GetEffective APIs
-
-This decision applies to **management APIs** (Get/Set/Reset) where the caller targets a specific level.
-
-`GetEffectiveSettings` / `GetEffectivePolicies` work differently — the caller passes whatever context they have (org ID, app ID, etc.) and the server resolves the effective value for each domain based on that domain's inheritance model. Flat optional IDs are the natural fit here regardless of which option is chosen for management APIs:
-
-```proto
-message GetEffectiveSettingsRequest {
-  optional string organization_id = 1;
-  optional string application_id = 2;
-  repeated SettingsType types = 3;
-}
-```
-
-***
-
 # Simplify migration tests of relational tables
 
 * Status: accepted
@@ -558,9 +277,9 @@ Only the columns necessary for domain logic are added to the repository interfac
 
 # Settings & Policies Reset Granularity
 
-* Status: draft
-* Deciders: [TBD]
-* Consulted: [TBD]
+* Status: accepted
+* Deciders: @vitorbari
+* Consulted: Service-Layer
 * Date: 2026-03-17
 * Impacts: Service-Layer
 
@@ -581,15 +300,19 @@ When an organization overrides individual fields of a setting or policy (e.g., o
 
 ## Decision Outcome
 
-TBD
+* **Option A** — Field enum on Reset request
 
 ### Positive Consequences
 
-TBD
+* Single operation handles both per-domain and per-field reset via the same `repeated` field (empty = reset all, populated = reset specific fields)
+* Type-safe — generated clients get autocompletion and compile-time validation on the field enum values, unlike FieldMask strings
+* Clear separation of concerns — Set handles updates, Reset handles inheritance reversion, avoiding the implicit "null = reset" semantics of Option C
 
 ### Negative Consequences
 
-TBD
+* Each domain requires its own field enum (e.g., `BrandingSettingsField`, `PasswordPolicyField`), adding proto boilerplate
+* New fields must be added in two places: the settings/policy message and the corresponding field enum
+* The enum is a flat list, but some settings have nested objects (e.g., Branding has `light_theme` and `dark_theme`, each with `primary_color`, `logo_url`, etc.). The enum must use a flattened naming convention to address nested fields (e.g., `BRANDING_SETTINGS_FIELD_LIGHT_THEME_PRIMARY_COLOR`, `BRANDING_SETTINGS_FIELD_DARK_THEME_LOGO_URL`). This works but makes the enum verbose for deeply nested domains, and the mapping between enum values and proto field paths is a convention rather than something the compiler enforces
 
 ## Pros and Cons of the Options
 
@@ -738,9 +461,9 @@ client.SetPasswordPolicy(ctx, &SetPasswordPolicyRequest{
 
 # Login Configuration API Design
 
-* Status: draft
-* Deciders: [TBD]
-* Consulted: [TBD]
+* Status: accepted
+* Deciders: @vitorbari
+* Consulted: Service-Layer, Presentation-Layer
 * Date: 2026-03-12
 * Impacts: Service-Layer, Presentation-Layer
 
@@ -763,15 +486,19 @@ The question is whether to keep this approach — relying on individual calls wi
 
 ## Decision Outcome
 
-TBD
+**Option B** — `GetEffectiveSettings` / `GetEffectivePolicies`
 
 ### Positive Consequences
 
-TBD
+* Login UI drops from 5-8 sequential gRPC calls to 2, reducing page-load latency and client-side complexity
+* Generic and reusable — any consumer (admin preview, SDK helpers, third-party integrations) can fetch resolved configuration without re-implementing multi-call fetching
+* Optional domain filtering (`repeated SettingsType types`) lets callers request only what they need, keeping payloads lean for focused use cases
+* Returns only effective values — clean separation from management Get endpoints which carry inheritance metadata
 
 ### Negative Consequences
 
-TBD
+* Adds RPCs that partially overlap with management Get endpoints (both return the same effective values, but with different metadata)
+* Response messages grow as new settings/policy domains are added — all domains share one response shape
 
 ## Pros and Cons of the Options
 
@@ -900,9 +627,9 @@ passwordPolicy := policies.Password
 
 # Settings & Policies Get Response Shape
 
-* Status: draft
-* Deciders: [TBD]
-* Consulted: [TBD]
+* Status: accepted
+* Deciders: @vitorbari
+* Consulted: Service-Layer, Presentation-Layer
 * Date: 2026-03-12
 * Impacts: Service-Layer, Presentation-Layer
 
@@ -931,15 +658,17 @@ The [management API](./adr-settings-policies-management-api.md) supports partial
 
 ## Decision Outcome
 
-TBD
+**Option C** — Per-field source tracking
 
 ### Positive Consequences
 
-TBD
+* Admin UI can show the exact origin of every field — enables per-field "inherited" vs "overridden" visual indicators and per-field reset controls
+* Follows the existing FeatureService v2 pattern (`FeatureFlag.source` per field), so it's not a new concept in the ZITADEL codebase
 
 ### Negative Consequences
 
-TBD
+* Every domain requires a parallel `*Sources` message (e.g., `BrandingSettingsSources`, `PasswordPolicySources`), adding proto boilerplate
+* Every new field must be added in two places: the settings/policy message and the corresponding sources message
 
 ## Pros and Cons of the Options
 
@@ -1107,9 +836,9 @@ fmt.Println("requires_uppercase:", policy.RequiresUppercase, "from:", sources.Re
 
 # Settings & Policies Management API Design
 
-* Status: draft
-* Deciders: [TBD]
-* Consulted: [TBD]
+* Status: accepted
+* Deciders: @vitorbari
+* Consulted: service-layer, presentation-layer
 * Date: 2026-03-12
 * Impacts: Service-Layer
 
@@ -1152,15 +881,19 @@ Previously considered and discarded:
 
 ## Decision Outcome
 
-TBD
+**Option 2** — Domain per RPC with RequestContext
 
 ### Positive Consequences
 
-TBD
+* Follows the existing SettingsService v2 pattern (`RequestContext` for scoping), so developers working on ZITADEL already know the convention
+* Domain-specific RPCs (`SetBrandingSettings`, `SetPasswordPolicy`) are self-documenting — easy to find in docs and generated clients
+* Adding a new domain is additive — 3 new RPCs + messages, no changes to existing RPCs
 
 ### Negative Consequences
 
-TBD
+* RPC names don't reveal the target scope — callers must inspect the `RequestContext` in the request body to know if they're targeting instance or org
+* Adding a new scope (e.g., application-level settings) requires changing the `RequestContext` oneof and revisiting authorization logic for all RPCs
+* Slightly more RPCs than Option 3 (Unified Resource CRUD), though the per-domain naming makes each one clearer
 
 ## Pros and Cons of the Options
 
