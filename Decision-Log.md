@@ -8,7 +8,7 @@ A template is provided at the [bottom of this page](#template).
 
 * Status: accepted
 * Deciders: @livio-a
-* Consulted: @vitorbari, @adluerhurst, @peitnermax
+* Consulted: @vitorbari, @adlerhurst, @peitnermax
 * Date: 2026-04-01
 * Impacts: API (prev. service layer), internal (prev. presentation layer) and external clients
 
