@@ -4,6 +4,213 @@ A template is provided at the [bottom of this page](#template).
 
 ***
 
+# Settings & Policies Read: Merge Responsibility
+
+* Status: draft
+* Deciders: @vitorbari
+* Consulted: [TBD]
+* Date: 2026-04-09
+* Impacts: Service-Layer, Storage-Layer
+
+## Context and Problem Statement
+
+The new v2 settings endpoints need to return merged values across the scope hierarchy (instance → organization). The `zitadel.settings` table stores one row per scope per setting type, with a partial JSONB `settings` column — only explicitly set fields are present.
+
+No merging happens anywhere in the current codebase. The question is where it should live: in the Querier (Go) or in the repository (SQL).
+
+### Use cases
+
+1. **Management** (`GetBrandingSettings`, etc.) — Returns merged values **with per-field source tracking**. When called with an org ID, fields are merged across scopes and each field indicates its origin (`SOURCE_INSTANCE` or `SOURCE_ORGANIZATION`). When called at instance level (no org ID), no merge is needed — the instance row is returned directly.
+
+2. **Effective** (`GetEffectiveSettings`) — Returns only the resolved values, no source tracking. Called by the hosted login. Latency-sensitive.
+
+### Example: Branding with partial org override
+
+An instance defines branding with nested theme objects. An organization overrides only `primaryColor` and `logoUrl` within `lightTheme`, inheriting everything else.
+
+**Instance row** (`organization_id IS NULL`):
+```json
+{
+  "lightTheme": {
+    "primaryColor": "#5469D4",
+    "backgroundColor": "#FFFFFF",
+    "warnColor": "#FF4444",
+    "textColor": "#1A1A1A",
+    "logoUrl": "https://instance.example.com/logo.svg",
+    "iconUrl": "https://instance.example.com/icon.svg"
+  },
+  "darkTheme": {
+    "primaryColor": "#7B8CDE",
+    "backgroundColor": "#1A1A2E",
+    "warnColor": "#FF6B6B",
+    "textColor": "#E0E0E0",
+    "logoUrl": "https://instance.example.com/logo-dark.svg",
+    "iconUrl": "https://instance.example.com/icon-dark.svg"
+  },
+  "themeMode": 1,
+  "fontUrls": ["https://instance.example.com/font.woff2"]
+}
+```
+
+**Organization row** (`organization_id = 'org-123'`) — only overridden fields:
+```json
+{
+  "lightTheme": {
+    "primaryColor": "#00A86B",
+    "logoUrl": "https://org123.example.com/logo.svg"
+  }
+}
+```
+
+**Merged result** — effective values with per-field sources:
+```json
+{
+  "settings": {
+    "lightTheme": {
+      "primaryColor": "#00A86B",
+      "backgroundColor": "#FFFFFF",
+      "warnColor": "#FF4444",
+      "textColor": "#1A1A1A",
+      "logoUrl": "https://org123.example.com/logo.svg",
+      "iconUrl": "https://instance.example.com/icon.svg"
+    },
+    "darkTheme": {
+      "primaryColor": "#7B8CDE",
+      "backgroundColor": "#1A1A2E",
+      "warnColor": "#FF6B6B",
+      "textColor": "#E0E0E0",
+      "logoUrl": "https://instance.example.com/logo-dark.svg",
+      "iconUrl": "https://instance.example.com/icon-dark.svg"
+    },
+    "themeMode": 1,
+    "fontUrls": ["https://instance.example.com/font.woff2"]
+  },
+  "sources": {
+    "lightTheme": {
+      "primaryColor": "SOURCE_ORGANIZATION",
+      "backgroundColor": "SOURCE_INSTANCE",
+      "warnColor": "SOURCE_INSTANCE",
+      "textColor": "SOURCE_INSTANCE",
+      "logoUrl": "SOURCE_ORGANIZATION",
+      "iconUrl": "SOURCE_INSTANCE"
+    },
+    "darkTheme": {
+      "primaryColor": "SOURCE_INSTANCE",
+      "backgroundColor": "SOURCE_INSTANCE",
+      "warnColor": "SOURCE_INSTANCE",
+      "textColor": "SOURCE_INSTANCE",
+      "logoUrl": "SOURCE_INSTANCE",
+      "iconUrl": "SOURCE_INSTANCE"
+    },
+    "themeMode": "SOURCE_INSTANCE",
+    "fontUrls": "SOURCE_INSTANCE"
+  }
+}
+```
+
+The effective use case returns only the `settings` object without `sources`.
+
+The merge must be **deep** — a shallow merge on `lightTheme` would replace the entire object, losing inherited fields like `backgroundColor` and `warnColor`.
+
+## Decision Drivers
+
+* Performance — query count and latency, especially for the effective path
+* Separation of concerns — merging is business logic; where should it live?
+
+## Considered Options
+
+* **Option A** — Querier merges in Go
+* **Option B** — Repository merges in SQL
+
+## Decision Outcome
+
+TBD
+
+### Positive Consequences
+
+TBD
+
+### Negative Consequences
+
+TBD
+
+## Pros and Cons of the Options
+
+### Option A — Querier Merges in Go
+
+The repository returns one row per scope. The Querier fetches the relevant rows and deep-merges in Go. Source tracking comes as a byproduct: whichever scope provided a non-nil value is the source.
+
+```
+func (q *GetBrandingSettings) Execute(ctx, opts) error {
+    repo := opts.BrandingSettingsRepo()
+
+    instSettings := repo.Get(ctx, db, instanceCondition)
+
+    if orgID == nil {
+        // Instance-level — no merge needed
+        q.result = instSettings
+        return nil
+    }
+
+    // Org-level — fetch overrides and deep merge
+    orgSettings := repo.Get(ctx, db, orgCondition)
+    q.result, q.sources = deepMerge(orgSettings, instSettings)
+    return nil
+}
+```
+
+* Good, because the repository interface doesn't change
+* Good, because merging is in Go — easy to unit test with mock repositories
+* Good, because deep merge on nested structs is natural with pointer fields (nil = not set)
+* Bad, because org-level requests require 2 queries (though both can run in parallel); instance-level needs only 1
+* Bad, because the effective path pays the same multi-query cost when an org ID is provided
+
+### Option B — Repository Merges in SQL
+
+The repository exposes a new method that deep-merges across scopes in a single query, returning effective values and per-field sources.
+
+Because the JSONB contains nested objects, the query must address each leaf field individually:
+
+```sql
+SELECT
+  -- Effective values
+  jsonb_build_object(
+    'lightTheme', jsonb_build_object(
+      'primaryColor',    COALESCE(org.settings#>'{lightTheme,primaryColor}',    inst.settings#>'{lightTheme,primaryColor}'),
+      'backgroundColor', COALESCE(org.settings#>'{lightTheme,backgroundColor}', inst.settings#>'{lightTheme,backgroundColor}'),
+      -- ... every leaf field in every nested object
+    ),
+    'themeMode', COALESCE(org.settings->'themeMode', inst.settings->'themeMode')
+  ) AS merged,
+
+  -- Sources: parallel structure
+  jsonb_build_object(
+    'lightTheme', jsonb_build_object(
+      'primaryColor',    CASE WHEN org.settings#>'{lightTheme,primaryColor}'    IS NOT NULL THEN 'org' ELSE 'instance' END,
+      'backgroundColor', CASE WHEN org.settings#>'{lightTheme,backgroundColor}' IS NOT NULL THEN 'org' ELSE 'instance' END,
+      -- ... mirrors every field above
+    ),
+    'themeMode', CASE WHEN org.settings->'themeMode' IS NOT NULL THEN 'org' ELSE 'instance' END
+  ) AS sources
+
+FROM zitadel.settings inst
+LEFT JOIN zitadel.settings org
+  ON org.instance_id = inst.instance_id
+  AND org.organization_id = $2
+  AND org.type = inst.type
+WHERE inst.instance_id = $1
+  AND inst.organization_id IS NULL
+  AND inst.type = 'branding';
+```
+
+* Good, because one query per request regardless of scope
+* Bad, because every leaf field in nested JSONB must be listed explicitly — tightly coupled to the schema
+* Bad, because source tracking doubles the query
+* Bad, because merging logic requires integration tests with a real database
+
+
+***
+
 # Error handling and API error representation
 
 * Status: accepted
