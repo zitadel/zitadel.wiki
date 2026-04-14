@@ -141,7 +141,7 @@ TBD
 
 The repository returns one row per scope. The Querier fetches the relevant rows and deep-merges in Go. Source tracking comes as a byproduct: whichever scope provided a non-nil value is the source.
 
-```
+```go
 func (q *GetBrandingSettings) Execute(ctx, opts) error {
     repo := opts.BrandingSettingsRepo()
 
@@ -213,7 +213,7 @@ WHERE inst.instance_id = $1
 
 The repository exposes separate methods for raw and merged access. Merging is done in Go within the repository layer, using `Get` internally to fetch rows per scope, then deep-merging with pointer fields. The merge strategy (scope order) is passed as a parameter.
 
-```
+```go
 // Repository interface per setting type
 type BrandingSettingsRepository interface {
     // Set persists settings for a specific scope
@@ -229,7 +229,7 @@ type BrandingSettingsRepository interface {
 
 The merge strategy defines the scope hierarchy as an ordered list of conditions. Each scope is fetched via `Get` and merged in order — later scopes override earlier ones:
 
-```
+```go
 // MergeStrategy defines the order of scopes to merge, from lowest to highest priority.
 // Example: Instance → Organization (org fields override instance fields)
 type MergeStrategy []Condition
@@ -243,7 +243,7 @@ strategy := MergeStrategy{instanceCondition, orgCondition, projectCondition, app
 
 The Querier calls `GetMerged` for both management and effective use cases, keeping the Querier thin:
 
-```
+```go
 func (q *GetBrandingSettings) Execute(ctx, opts) error {
     repo := opts.BrandingSettingsRepo()
 
