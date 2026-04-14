@@ -16,7 +16,7 @@ A template is provided at the [bottom of this page](#template).
 
 The new v2 settings endpoints need to return merged values across the scope hierarchy (instance → organization). The `zitadel.settings` table stores one row per scope per setting type, with a partial JSONB `settings` column — only explicitly set fields are present.
 
-No merging happens anywhere in the current codebase. The question is where it should live: in the Querier (Go) or in the repository (SQL).
+No merging happens anywhere in the current codebase. The question is where it should live: in the Querier (Go), in the repository (Go) or in the repository (SQL).
 
 ### Use cases
 
@@ -121,6 +121,7 @@ The merge must be **deep** — a shallow merge on `lightTheme` would replace the
 
 * **Option A** — Querier merges in Go
 * **Option B** — Repository merges in SQL
+* **Option C** — Repository merges in Go
 
 ## Decision Outcome
 
@@ -207,6 +208,58 @@ WHERE inst.instance_id = $1
 * Bad, because every leaf field in nested JSONB must be listed explicitly — tightly coupled to the schema
 * Bad, because source tracking doubles the query
 * Bad, because merging logic requires integration tests with a real database
+
+### Option C — Repository Merges in Go
+
+The repository exposes separate methods for raw and merged access. Merging is done in Go within the repository layer, using `Get` internally to fetch rows per scope, then deep-merging with pointer fields. The merge strategy (scope order) is passed as a parameter.
+
+```
+// Repository interface per setting type
+type BrandingSettingsRepository interface {
+    // Set persists settings for a specific scope
+    Set(ctx, db, settings) error
+    // Get returns the raw row for a single scope
+    Get(ctx, db, ...opts) (*BrandingSettings, error)
+    // GetMerged returns deep-merged settings across scopes, with per-field sources
+    GetMerged(ctx, db, ...opts) (*BrandingSettings, *BrandingSettingsSources, error)
+    // List returns all rows matching the filter
+    List(ctx, db, ...opts) ([]*BrandingSettings, error)
+}
+```
+
+The merge strategy defines the scope hierarchy as an ordered list of conditions. Each scope is fetched via `Get` and merged in order — later scopes override earlier ones:
+
+```
+// MergeStrategy defines the order of scopes to merge, from lowest to highest priority.
+// Example: Instance → Organization (org fields override instance fields)
+type MergeStrategy []Condition
+
+// Current: settings only support instance → organization
+strategy := MergeStrategy{instanceCondition, orgCondition}
+
+// Future: if settings are extended to project/application scopes
+strategy := MergeStrategy{instanceCondition, orgCondition, projectCondition, appCondition}
+```
+
+The Querier calls `GetMerged` for both management and effective use cases, keeping the Querier thin:
+
+```
+func (q *GetBrandingSettings) Execute(ctx, opts) error {
+    repo := opts.BrandingSettingsRepo()
+
+    strategy := MergeStrategy{instanceCondition, orgCondition}
+    q.result, q.sources = repo.GetMerged(ctx, db, strategy)
+    return nil
+}
+```
+
+`GetMerged` internally calls `Get` per scope in the strategy and deep-merges in Go — same logic as Option A, but encapsulated in the repository.
+
+* Good, because the Querier stays thin, it doesn't need to know about scope hierarchies or merging
+* Good, because merging is in Go, easy to test
+* Good, because `GetMerged` can accept a merge strategy, making it extensible to new scope levels
+* Good, because the repository interface is clean: `Get` for raw, `GetMerged` for resolved
+* Bad, because org-level requests still require 2 queries internally (though both can run in parallel)
 
 
 ***
